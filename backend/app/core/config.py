@@ -32,7 +32,16 @@ SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY")
 
 # Voice (Speech-to-Text / Text-to-Speech) Configuration
 VOICE_PROVIDER = os.getenv("VOICE_PROVIDER", "gemini").lower()
-GEMINI_TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
+# Kept separate from GEMINI_MODEL so transcription draws on its own quota:
+# a voice answer would otherwise queue behind (and compete for rate limit
+# with) the same model used for answer analysis, decisioning, and question
+# generation in the same turn. An empty or blank value falls back to the
+# default rather than reaching the provider as a model named "".
+DEFAULT_GEMINI_STT_MODEL = "gemini-2.5-flash"
+GEMINI_STT_MODEL = os.getenv("GEMINI_STT_MODEL", "").strip() or DEFAULT_GEMINI_STT_MODEL
+# Same rule for text-to-speech, which needs an audio-output model.
+DEFAULT_GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts"
+GEMINI_TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "").strip() or DEFAULT_GEMINI_TTS_MODEL
 
 # CORS Configuration
 # Comma-separated list of browser origins allowed to call this API. Deployments

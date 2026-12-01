@@ -5,6 +5,8 @@ credentials configured for this project, matching the same mocking approach
 already used for LLMClient in the text interview tests.
 """
 
+import base64
+import logging
 from collections.abc import Iterator
 from unittest.mock import MagicMock
 
@@ -18,7 +20,12 @@ from app.ai.answer_intelligence.answer_analyzer import AnswerAnalyzer
 from app.ai.interviewer_brain.reasoning_engine import InterviewReasoningEngine
 from app.ai.llm.client import LLMClient
 from app.ai.question_engine.generator import QuestionGenerator
+from app.ai.voice import client as voice_client_module
 from app.ai.voice.client import VoiceClient
+from app.ai.voice.gemini_voice_provider import (
+    GeminiSpeechToTextProvider,
+    GeminiTextToSpeechProvider,
+)
 from app.core.security import get_current_user
 from app.db.base import Base
 from app.db.database import get_session
@@ -380,3 +387,120 @@ def test_voice_answer_accepts_browser_codec_parameters(client: TestClient, mocke
 
     assert response.status_code == 200
     mocked_voice["transcribe"].assert_called_once_with(VALID_AUDIO, "audio/webm")
+
+
+# ---------------------------------------------------------------------------
+# Voice misconfiguration: the real VoiceClient (no mocked_voice), with one
+# setting broken at a time. A route answers a controlled 503 -- naming no setting
+# or provider detail, never an unhandled 500 -- only when a provider it needs is
+# misconfigured. Speech-to-text and text-to-speech are built independently, so
+# breaking one never blocks a route that only needs the other.
+#
+# Provider calls are patched at the provider class, so no test here can reach
+# Gemini even when the route builds a real provider.
+# ---------------------------------------------------------------------------
+
+STT_MISCONFIGURATIONS = [
+    pytest.param("GEMINI_API_KEY", None, id="missing-api-key"),
+    pytest.param("VOICE_PROVIDER", "unknown-provider", id="unknown-provider"),
+    pytest.param("GEMINI_STT_MODEL", "", id="empty-stt-model"),
+]
+
+TTS_MISCONFIGURATIONS = [
+    pytest.param("GEMINI_API_KEY", None, id="missing-api-key"),
+    pytest.param("VOICE_PROVIDER", "unknown-provider", id="unknown-provider"),
+    pytest.param("GEMINI_TTS_MODEL", "", id="empty-tts-model"),
+]
+
+
+def _assert_controlled_configuration_error(response) -> None:
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Voice features are not configured on this server"}
+    for internal in ("GEMINI", "API_KEY", "VOICE_PROVIDER", "unknown-provider"):
+        assert internal not in response.text
+
+
+@pytest.fixture
+def offline_providers(monkeypatch):
+    """Real provider construction, with every provider call answered locally."""
+    monkeypatch.setattr("app.ai.voice.client.GEMINI_API_KEY", "test-key")
+    transcribe = MagicMock(return_value="I fine-tuned BERT on the dataset.")
+    synthesize = MagicMock(return_value=(b"fake-audio-bytes", "audio/pcm"))
+    monkeypatch.setattr(GeminiSpeechToTextProvider, "transcribe", transcribe)
+    monkeypatch.setattr(GeminiTextToSpeechProvider, "synthesize", synthesize)
+    return {"transcribe": transcribe, "synthesize": synthesize}
+
+
+@pytest.mark.parametrize("setting, value", STT_MISCONFIGURATIONS)
+def test_voice_answer_with_misconfigured_stt_returns_controlled_503(
+    client: TestClient, mocked_ai, offline_providers, monkeypatch, setting, value
+):
+    started = _start_interview(client)
+    monkeypatch.setattr(f"app.ai.voice.client.{setting}", value)
+
+    response = _voice_answer(client, started["interview_id"], started["turn_id"])
+
+    _assert_controlled_configuration_error(response)
+    offline_providers["transcribe"].assert_not_called()
+    # Nothing was transcribed or scored: the turn is still waiting for its answer.
+    state = client.get(f"/api/v1/interviews/{started['interview_id']}").json()
+    assert [turn["answer"] for turn in state["turns"]] == [None]
+
+
+@pytest.mark.parametrize("setting, value", TTS_MISCONFIGURATIONS)
+def test_question_audio_with_misconfigured_tts_returns_controlled_503(
+    client: TestClient, mocked_ai, offline_providers, monkeypatch, setting, value
+):
+    started = _start_interview(client)
+    monkeypatch.setattr(f"app.ai.voice.client.{setting}", value)
+
+    response = client.get(f"/api/v1/interviews/{started['interview_id']}/question-audio")
+
+    _assert_controlled_configuration_error(response)
+    offline_providers["synthesize"].assert_not_called()
+
+
+def test_question_audio_works_when_only_stt_is_misconfigured(
+    client: TestClient, mocked_ai, offline_providers, monkeypatch
+):
+    """Question audio needs text-to-speech only; speech-to-text is never built."""
+    started = _start_interview(client)
+    monkeypatch.setattr("app.ai.voice.client.GEMINI_STT_MODEL", "")
+    load_stt = MagicMock(wraps=voice_client_module._load_stt_provider)
+    monkeypatch.setattr(voice_client_module, "_load_stt_provider", load_stt)
+
+    response = client.get(f"/api/v1/interviews/{started['interview_id']}/question-audio")
+
+    assert response.status_code == 200
+    assert base64.b64decode(response.json()["audio_base64"]) == b"fake-audio-bytes"
+    load_stt.assert_not_called()
+
+
+def test_voice_answer_with_misconfigured_tts_is_processed_with_a_text_only_next_question(
+    client: TestClient, mocked_ai, offline_providers, monkeypatch, caplog
+):
+    """Valid speech-to-text + broken text-to-speech: the answer still counts."""
+    started = _start_interview(client)
+    monkeypatch.setattr("app.ai.voice.client.GEMINI_TTS_MODEL", "")
+
+    with caplog.at_level(logging.ERROR, logger="app.api.v1.interviews"):
+        response = _voice_answer(client, started["interview_id"], started["turn_id"])
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["transcribed_answer"] == "I fine-tuned BERT on the dataset."
+    assert body["answered_turn"]["answer"] == "I fine-tuned BERT on the dataset."
+    assert body["next_question"]["question"] == "Which tokenizer did you use?"
+    assert body["next_question_audio_base64"] is None
+    assert body["next_question_audio_mime_type"] is None
+    offline_providers["synthesize"].assert_not_called()
+    # The missing configuration is reported, not swallowed -- and by name only.
+    assert "Speech synthesis is not configured" in caplog.text
+    assert "GEMINI_TTS_MODEL is required" in caplog.text
+    assert "test-key" not in caplog.text
+
+    state = client.get(f"/api/v1/interviews/{started['interview_id']}").json()
+    assert [turn["answer"] for turn in state["turns"]] == [
+        "I fine-tuned BERT on the dataset.",
+        None,
+    ]

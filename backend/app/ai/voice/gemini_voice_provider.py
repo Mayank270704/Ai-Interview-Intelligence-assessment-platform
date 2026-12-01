@@ -24,7 +24,7 @@ class GeminiSpeechToTextProvider(SpeechToTextProvider):
         if not api_key:
             raise ValueError("GEMINI_API_KEY is required")
         if not model:
-            raise ValueError("GEMINI_MODEL is required")
+            raise ValueError("GEMINI_STT_MODEL is required")
 
         self.client = shared_client(api_key)
         self.model = model

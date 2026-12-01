@@ -124,3 +124,74 @@ def test_config_default_gemini_model():
         assert config_module.GEMINI_MODEL is not None
         assert config_module.GEMINI_MODEL.startswith("gemini-")
 
+
+# ---------------------------------------------------------------------------
+# GEMINI_STT_MODEL
+# ---------------------------------------------------------------------------
+
+
+def test_stt_model_defaults_when_unset(isolated_env):
+    config = isolated_env()
+
+    assert config.GEMINI_STT_MODEL == "gemini-2.5-flash"
+    assert config.GEMINI_STT_MODEL == config.DEFAULT_GEMINI_STT_MODEL
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\t"])
+def test_blank_stt_model_falls_back_to_the_default(isolated_env, blank):
+    config = isolated_env(GEMINI_STT_MODEL=blank)
+
+    assert config.GEMINI_STT_MODEL == "gemini-2.5-flash"
+
+
+def test_stt_model_honours_an_explicit_value(isolated_env):
+    config = isolated_env(GEMINI_STT_MODEL="  custom-stt-model  ")
+
+    assert config.GEMINI_STT_MODEL == "custom-stt-model"
+
+
+def test_stt_model_and_main_model_are_configured_independently(isolated_env):
+    config = isolated_env(GEMINI_MODEL="main-llm-model", GEMINI_STT_MODEL="stt-model")
+
+    assert config.GEMINI_MODEL == "main-llm-model"
+    assert config.GEMINI_STT_MODEL == "stt-model"
+
+
+def test_setting_only_the_main_model_leaves_stt_on_its_default(isolated_env):
+    config = isolated_env(GEMINI_MODEL="main-llm-model")
+
+    assert config.GEMINI_MODEL == "main-llm-model"
+    assert config.GEMINI_STT_MODEL == "gemini-2.5-flash"
+
+
+# ---------------------------------------------------------------------------
+# GEMINI_TTS_MODEL
+# ---------------------------------------------------------------------------
+
+
+def test_tts_model_defaults_when_unset(isolated_env):
+    config = isolated_env()
+
+    assert config.GEMINI_TTS_MODEL == "gemini-2.5-flash-preview-tts"
+    assert config.GEMINI_TTS_MODEL == config.DEFAULT_GEMINI_TTS_MODEL
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\t"])
+def test_blank_tts_model_falls_back_to_the_default(isolated_env, blank):
+    config = isolated_env(GEMINI_TTS_MODEL=blank)
+
+    assert config.GEMINI_TTS_MODEL == "gemini-2.5-flash-preview-tts"
+
+
+def test_tts_model_honours_an_explicit_value(isolated_env):
+    config = isolated_env(GEMINI_TTS_MODEL="  custom-tts-model  ")
+
+    assert config.GEMINI_TTS_MODEL == "custom-tts-model"
+
+
+def test_stt_and_tts_models_are_configured_independently(isolated_env):
+    config = isolated_env(GEMINI_STT_MODEL="stt-model", GEMINI_TTS_MODEL="tts-model")
+
+    assert config.GEMINI_STT_MODEL == "stt-model"
+    assert config.GEMINI_TTS_MODEL == "tts-model"
+

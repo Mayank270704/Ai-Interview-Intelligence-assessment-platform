@@ -1,5 +1,39 @@
-.git
-node_modules
-.next
-.venv
-__pycache__
+# Both images build with the repository root as context (docker-compose.yml), and
+# Docker anchors a bare pattern such as "node_modules" to that root only. Every
+# pattern here is therefore written as "**/<name>" so it also matches inside
+# backend/ and frontend/, which are the directories the Dockerfiles COPY.
+
+# Version control
+**/.git
+
+# Secrets: every environment file, in any directory. Runtime values reach the
+# containers through docker-compose's env_file instead, never through an image
+# layer. The committed templates hold no values and stay in the context.
+**/.env
+**/.env.*
+!**/.env.example
+
+# Dependencies and virtual environments. The frontend image installs its own
+# Linux dependencies; a host node_modules carries host-native binaries and would
+# overwrite them.
+**/node_modules
+**/.venv
+**/venv
+
+# Build output and caches
+**/.next
+**/*.tsbuildinfo
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.coverage
+**/htmlcov
+
+# Generated offline-ML artifacts (git-ignored; never used by either image)
+ai-lab/datasets
+ai-lab/evaluation
+
+# Local tool state
+**/.claude

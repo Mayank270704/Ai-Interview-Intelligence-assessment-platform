@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+import network_guard
 from app.db.base import Base
 from app.db.models import Candidate, Interview, InterviewTurn, Resume, ResumeClaim
 from app.db.repositories import (
@@ -519,13 +520,18 @@ def test_interview_difficulty_updates_are_persisted(session):
     assert restored.difficulty == "hard"
 
 
+# A remote PostgreSQL (e.g. Supabase) is external network access. The guard in
+# tests/network_guard.py lets it through only when TEST_DATABASE_URL is set in the
+# process environment that started pytest; a value in backend/.env never counts.
+@pytest.mark.allow_network(opt_in="TEST_DATABASE_URL")
 def test_supabase_compatible_postgresql_crud(monkeypatch):
     """Optional PostgreSQL smoke test for Supabase-compatible behavior."""
-    url = __import__("os").getenv("TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("TEST_DATABASE_URL is not configured")
-    if not url.startswith("postgresql"):
-        pytest.skip("TEST_DATABASE_URL is not a PostgreSQL URL")
+    url = network_guard.opt_in_value("TEST_DATABASE_URL")
+    if url is None:
+        pytest.skip(
+            "TEST_DATABASE_URL is not set to a PostgreSQL URL in the process environment "
+            "(a value in backend/.env is ignored)"
+        )
 
     engine = create_engine(url, pool_pre_ping=True)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
