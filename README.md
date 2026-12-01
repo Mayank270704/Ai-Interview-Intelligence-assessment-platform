@@ -86,7 +86,8 @@ uvicorn app.main:app --reload
 ```
 
 The API logs the **names** of any missing required settings at startup (never
-their values). Each one disables a specific step:
+their values). Each required setting below is needed for a specific step; the
+rows marked optional have working defaults:
 
 | Setting | Needed for |
 | --- | --- |
@@ -95,6 +96,15 @@ their values). Each one disables a specific step:
 | `SUPABASE_SERVICE_ROLE_KEY` | writing the uploaded PDF to the private bucket. Resume upload answers `503` until it is set |
 | `GEMINI_API_KEY` | resume extraction, question generation, answer analysis, voice |
 | `GEMINI_MODEL` | must name a model your key can currently reach — a retired model name answers every request with `404` |
+| `GEMINI_STT_MODEL` | optional. The speech-to-text model for voice and video answers; defaults to `gemini-2.5-flash` when unset or blank. Independent of `GEMINI_MODEL`, which every other LLM call keeps using |
+| `GEMINI_TTS_MODEL` | optional. The text-to-speech (audio-output) model for spoken questions; defaults to `gemini-2.5-flash-preview-tts` when unset or blank |
+
+Speech-to-text and text-to-speech are configured and built independently. A route
+answers `503` only when a provider *it needs* is misconfigured (no `GEMINI_API_KEY`,
+unknown `VOICE_PROVIDER`): video answers need speech-to-text only, question audio
+needs text-to-speech only, and a voice answer needs speech-to-text — if
+text-to-speech is unavailable, the answer is still processed and the next question
+comes back as text only.
 
 `CORS_ALLOW_ORIGINS` must be set explicitly in any deployment; the default only
 covers local frontend development. Never commit a filled-in `.env`.
@@ -126,15 +136,33 @@ npm run build
 ```
 
 The backend suite is deterministic: Gemini, Supabase Auth, and Supabase Storage
-are mocked throughout. Two tests are conditional and skip unless you opt in:
+are mocked throughout. It also cannot reach them by accident:
+`backend/tests/network_guard.py` blocks every external connection (sockets, DNS,
+asyncio, and PostgreSQL, including libpq's `PGHOST`/`PGHOSTADDR`/`PGSERVICE`) for
+the whole run. An attempt fails the test that made it -- even when the
+application code swallows the error -- or, if no test owns it (module import,
+other hooks, a thread that outlived its test), the collection or the whole
+session. Loopback stays open, and real credentials in `.env` do not lift the
+guard. `backend/pytest.ini` makes the guard (and the `app` package) importable
+before any test loads, so it is active under both the default and
+`--import-mode=importlib` import modes.
+
+Two live tests are skipped unless you opt in. Each is marked
+`@pytest.mark.allow_network(opt_in=...)`, and the opt-in must be set **in the
+shell that starts pytest**: it is captured before the application loads
+`backend/.env`, so putting `RUN_LIVE_LLM_TESTS` or `TEST_DATABASE_URL` in `.env`
+never enables them. `RUN_LIVE_LLM_TESTS` must be exactly `1`; `TEST_DATABASE_URL`
+must be a `postgresql` URL.
 
 ```powershell
 # Live Gemini call
 $env:RUN_LIVE_LLM_TESTS = "1"; python -m pytest tests/ai/test_llm.py
+Remove-Item Env:RUN_LIVE_LLM_TESTS
 
 # Persistence smoke test against a real PostgreSQL database.
-# Never point this at a database holding real interview data.
+# Use a disposable database -- never one holding real interview data.
 $env:TEST_DATABASE_URL = "postgresql+psycopg2://..."; python -m pytest tests/db/test_persistence.py
+Remove-Item Env:TEST_DATABASE_URL
 ```
 
 ## Offline ML foundation

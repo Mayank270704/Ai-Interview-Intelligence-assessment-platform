@@ -2,7 +2,22 @@ import os
 
 import pytest
 
+import network_guard
+
 APP_NAME = os.getenv("APP_NAME", "AI Interview Intelligence API")
+
+
+def pytest_configure(config):
+    """Block external network access for the whole run, before collection starts.
+
+    This runs before any test module imports the application, so the live-test
+    opt-ins are captured from the real process environment here -- before
+    app.core.config's load_dotenv() can add values from backend/.env. See
+    tests/network_guard.py: only a test marked
+    @pytest.mark.allow_network(opt_in="RUN_LIVE_LLM_TESTS"), in a run started with
+    that variable set in the process environment, may reach an external service.
+    """
+    network_guard.install(config)
 
 
 @pytest.fixture(autouse=True)

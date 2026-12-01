@@ -44,7 +44,7 @@ def test_stt_provider_initialization_missing_api_key():
 
 
 def test_stt_provider_initialization_missing_model():
-    with pytest.raises(ValueError, match="GEMINI_MODEL is required"):
+    with pytest.raises(ValueError, match="GEMINI_STT_MODEL is required"):
         GeminiSpeechToTextProvider(api_key="test-key", model=None)
 
 

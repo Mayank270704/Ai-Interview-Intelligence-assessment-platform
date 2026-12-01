@@ -6,7 +6,7 @@ import logging
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
-from app.ai.voice.client import VoiceClient
+from app.ai.voice.client import VoiceClient, VoiceConfigurationError
 from app.core.constants import (
     INTERVIEW_STATUS_COMPLETED,
     INTERVIEW_STATUS_IN_PROGRESS,
@@ -73,6 +73,20 @@ def _base_mime_type(content_type: str | None) -> str:
     'audio/webm;codecs=opus'), which name the same media type as the bare form.
     """
     return (content_type or "").split(";")[0].strip().lower()
+
+
+def _voice_not_configured(interview_id: str, exc: VoiceConfigurationError) -> HTTPException:
+    """Report a voice provider this deployment cannot build as 503.
+
+    A configuration problem -- no GEMINI_API_KEY, an unknown VOICE_PROVIDER, an
+    empty model name -- is not something a retry can fix. Its detail names
+    settings, so it goes to the server log and the caller gets only the status,
+    the same way an unconfigured storage bucket is reported.
+    """
+    logger.error("Voice is not configured; interview %s cannot use it: %s", interview_id, exc)
+    return HTTPException(
+        status_code=503, detail="Voice features are not configured on this server"
+    )
 
 
 def _require_transcript(transcript: str, interview_id: str) -> str:
@@ -282,8 +296,11 @@ def get_question_audio(
     if service.current_question is None or service.current_turn_id is None:
         raise HTTPException(status_code=409, detail="Interview has no pending question")
 
+    # Question audio needs text-to-speech only; speech-to-text settings are never read.
     try:
         audio_bytes, mime_type = VoiceClient().synthesize(service.current_question.question)
+    except VoiceConfigurationError as exc:
+        raise _voice_not_configured(interview_id, exc) from exc
     except (ValueError, RuntimeError) as exc:
         logger.warning("Speech synthesis failed for interview %s: %s", interview_id, exc)
         raise HTTPException(
@@ -319,9 +336,14 @@ def submit_voice_answer(
     if mime_type not in ALLOWED_AUDIO_MIME_TYPES:
         raise HTTPException(status_code=415, detail="Uploaded file must be a supported audio format")
 
+    # Transcription needs speech-to-text only. Text-to-speech is built later, and
+    # only for the optional spoken next question, so its settings cannot block
+    # the answer itself.
     voice_client = VoiceClient()
     try:
         transcribed_answer = voice_client.transcribe(audio_bytes, mime_type)
+    except VoiceConfigurationError as exc:
+        raise _voice_not_configured(interview_id, exc) from exc
     except (ValueError, RuntimeError) as exc:
         logger.warning("Transcription failed for interview %s: %s", interview_id, exc)
         raise HTTPException(
@@ -333,13 +355,21 @@ def submit_voice_answer(
     service, question = _execute_answer_turn(session, interview, turn_id, transcribed_answer)
 
     # The answer is evaluated and persisted by this point. Raising here would roll
-    # the whole turn back and discard it, so a synthesis failure degrades to a
-    # text-only next question instead.
+    # the whole turn back and discard it, so a synthesis failure -- including
+    # text-to-speech not being configured at all -- degrades to a text-only next
+    # question instead. Both are logged; a missing configuration at error level,
+    # since it will recur on every turn until the deployment is fixed.
     next_audio_base64: str | None = None
     next_audio_mime: str | None = None
     try:
         next_audio_bytes, next_audio_mime = voice_client.synthesize(question.question)
         next_audio_base64 = base64.b64encode(next_audio_bytes).decode("ascii")
+    except VoiceConfigurationError as exc:
+        logger.error(
+            "Speech synthesis is not configured; interview %s continues text-only: %s",
+            interview_id,
+            exc,
+        )
     except (ValueError, RuntimeError) as exc:
         logger.warning("Speech synthesis failed for interview %s: %s", interview_id, exc)
 
@@ -393,9 +423,11 @@ def submit_video_answer(
     if mime_type not in ALLOWED_VIDEO_MIME_TYPES:
         raise HTTPException(status_code=415, detail="Uploaded file must be a supported video format")
 
-    voice_client = VoiceClient()
+    # A video answer only needs its speech transcribed; text-to-speech is never built.
     try:
-        transcribed_answer = voice_client.transcribe(video_bytes, mime_type)
+        transcribed_answer = VoiceClient().transcribe(video_bytes, mime_type)
+    except VoiceConfigurationError as exc:
+        raise _voice_not_configured(interview_id, exc) from exc
     except (ValueError, RuntimeError) as exc:
         logger.warning("Transcription failed for interview %s: %s", interview_id, exc)
         raise HTTPException(

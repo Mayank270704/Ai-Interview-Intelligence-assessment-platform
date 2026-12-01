@@ -20,7 +20,9 @@ from app.ai.answer_intelligence.answer_analyzer import AnswerAnalyzer
 from app.ai.interviewer_brain.reasoning_engine import InterviewReasoningEngine
 from app.ai.llm.client import LLMClient
 from app.ai.question_engine.generator import QuestionGenerator
+from app.ai.voice import client as voice_client_module
 from app.ai.voice.client import VoiceClient
+from app.ai.voice.gemini_voice_provider import GeminiSpeechToTextProvider
 from app.core.security import get_current_user
 from app.db.base import Base
 from app.db.database import get_session
@@ -295,3 +297,60 @@ def test_video_answer_accepts_browser_codec_parameters(client: TestClient, mocke
 
     assert response.status_code == 200
     mocked_voice["transcribe"].assert_called_once_with(VALID_VIDEO, "video/webm")
+
+
+@pytest.mark.parametrize(
+    "setting, value",
+    [
+        pytest.param("GEMINI_API_KEY", None, id="missing-api-key"),
+        pytest.param("VOICE_PROVIDER", "unknown-provider", id="unknown-provider"),
+        pytest.param("GEMINI_STT_MODEL", "", id="empty-stt-model"),
+    ],
+)
+def test_video_answer_with_misconfigured_voice_returns_controlled_503(
+    client: TestClient, mocked_ai, offline_stt, monkeypatch, setting, value
+):
+    """The real VoiceClient (no mocked_voice) with one speech-to-text setting broken."""
+    started = _start_interview(client)
+    monkeypatch.setattr(f"app.ai.voice.client.{setting}", value)
+
+    response = _video_answer(client, started["interview_id"], started["turn_id"])
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Voice features are not configured on this server"}
+    for internal in ("GEMINI", "API_KEY", "VOICE_PROVIDER", "unknown-provider"):
+        assert internal not in response.text
+    offline_stt.assert_not_called()
+    state = client.get(f"/api/v1/interviews/{started['interview_id']}").json()
+    assert [turn["answer"] for turn in state["turns"]] == [None]
+
+
+@pytest.fixture
+def offline_stt(monkeypatch):
+    """Real speech-to-text construction, with the provider call answered locally.
+
+    Patched at the provider class so this test can never reach Gemini.
+    """
+    monkeypatch.setattr("app.ai.voice.client.GEMINI_API_KEY", "test-key")
+    transcribe = MagicMock(return_value="I fine-tuned BERT on the dataset.")
+    monkeypatch.setattr(GeminiSpeechToTextProvider, "transcribe", transcribe)
+    return transcribe
+
+
+def test_video_answer_is_transcribed_when_tts_is_misconfigured(
+    client: TestClient, mocked_ai, offline_stt, monkeypatch
+):
+    """Valid speech-to-text + broken text-to-speech: a video answer needs only the former."""
+    started = _start_interview(client)
+    monkeypatch.setattr("app.ai.voice.client.GEMINI_TTS_MODEL", "")
+    load_tts = MagicMock(wraps=voice_client_module._load_tts_provider)
+    monkeypatch.setattr(voice_client_module, "_load_tts_provider", load_tts)
+
+    response = _video_answer(client, started["interview_id"], started["turn_id"])
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["transcribed_answer"] == "I fine-tuned BERT on the dataset."
+    assert body["answered_turn"]["answer"] == "I fine-tuned BERT on the dataset."
+    offline_stt.assert_called_once_with(VALID_VIDEO, "video/mp4")
+    load_tts.assert_not_called()
