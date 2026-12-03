@@ -37,7 +37,9 @@ VOICE_PROVIDER = os.getenv("VOICE_PROVIDER", "gemini").lower()
 # with) the same model used for answer analysis, decisioning, and question
 # generation in the same turn. An empty or blank value falls back to the
 # default rather than reaching the provider as a model named "".
-DEFAULT_GEMINI_STT_MODEL = "gemini-2.5-flash"
+# gemini-3.5-transcribe is Google's dedicated speech-to-text model; it replaced
+# gemini-2.5-flash here after that model stopped accepting new users (Dec 2026).
+DEFAULT_GEMINI_STT_MODEL = "gemini-3.5-transcribe"
 GEMINI_STT_MODEL = os.getenv("GEMINI_STT_MODEL", "").strip() or DEFAULT_GEMINI_STT_MODEL
 # Same rule for text-to-speech, which needs an audio-output model.
 DEFAULT_GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts"

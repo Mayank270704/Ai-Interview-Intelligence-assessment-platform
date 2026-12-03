@@ -26,6 +26,11 @@ from app.ai.voice.gemini_voice_provider import (
     GeminiSpeechToTextProvider,
     GeminiTextToSpeechProvider,
 )
+from app.ai.voice.provider import (
+    TranscriptionRateLimitedError,
+    TranscriptionUnavailableError,
+    UnsupportedAudioError,
+)
 from app.core.security import get_current_user
 from app.db.base import Base
 from app.db.database import get_session
@@ -504,3 +509,79 @@ def test_voice_answer_with_misconfigured_tts_is_processed_with_a_text_only_next_
         "I fine-tuned BERT on the dataset.",
         None,
     ]
+
+
+# ---------------------------------------------------------------------------
+# Transcription failures: each tells the candidate what to do, names nothing
+# internal, and leaves the turn unanswered so it can be retried or typed.
+# ---------------------------------------------------------------------------
+
+_INTERNALS = ("gemini", "GEMINI", "API key", "API_KEY", "transcribe-", "status", "Provider said")
+
+
+@pytest.mark.parametrize(
+    "error, status, detail",
+    [
+        pytest.param(
+            TranscriptionUnavailableError(
+                "Speech-to-text model 'gemini-2.5-flash' cannot be used with this API key "
+                "(status 404); set GEMINI_STT_MODEL ... Provider said: no longer available"
+            ),
+            503,
+            "Voice transcription is unavailable on this server right now. "
+            "You can continue this interview by typing your answer.",
+            id="model-unavailable",
+        ),
+        pytest.param(
+            UnsupportedAudioError("Gemini rejected the audio (400): unsupported format"),
+            422,
+            "The recording could not be transcribed. Please record your answer again.",
+            id="audio-rejected",
+        ),
+        pytest.param(
+            TranscriptionRateLimitedError("Gemini transcription quota exhausted: 429"),
+            429,
+            "Voice transcription is busy right now. Please wait a moment and try again.",
+            id="rate-limited",
+        ),
+    ],
+)
+def test_voice_answer_transcription_failures_are_actionable_and_keep_the_turn(
+    client: TestClient, mocked_ai, mocked_voice, error, status, detail
+):
+    started = _start_interview(client)
+    mocked_voice["transcribe"].side_effect = error
+
+    response = _voice_answer(client, started["interview_id"], started["turn_id"])
+
+    assert response.status_code == status
+    assert response.json() == {"detail": detail}
+    for internal in _INTERNALS:
+        assert internal not in response.text
+    if status == 429:
+        assert response.headers["retry-after"] == "30"
+    state = client.get(f"/api/v1/interviews/{started['interview_id']}").json()
+    assert [turn["answer"] for turn in state["turns"]] == [None]
+
+
+def test_text_answers_work_while_voice_is_entirely_unusable(
+    client: TestClient, mocked_ai, monkeypatch
+):
+    """Text interviews never build, read, or depend on any voice provider."""
+    started = _start_interview(client)
+    monkeypatch.setattr("app.ai.voice.client.VOICE_PROVIDER", "unknown-provider")
+    monkeypatch.setattr("app.ai.voice.client.GEMINI_STT_MODEL", "")
+    load_stt = MagicMock(side_effect=AssertionError("text answers must not build speech-to-text"))
+    load_tts = MagicMock(side_effect=AssertionError("text answers must not build text-to-speech"))
+    monkeypatch.setattr(voice_client_module, "_load_stt_provider", load_stt)
+    monkeypatch.setattr(voice_client_module, "_load_tts_provider", load_tts)
+
+    response = client.post(
+        f"/api/v1/interviews/{started['interview_id']}/answers",
+        json={"turn_id": started["turn_id"], "answer": "I fine-tuned BERT on the dataset."},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["next_question"]["question"] == "Which tokenizer did you use?"
+    load_stt.assert_not_called()
+    load_tts.assert_not_called()

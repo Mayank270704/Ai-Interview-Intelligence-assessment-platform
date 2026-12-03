@@ -7,6 +7,11 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.ai.voice.client import VoiceClient, VoiceConfigurationError
+from app.ai.voice.provider import (
+    TranscriptionRateLimitedError,
+    TranscriptionUnavailableError,
+    UnsupportedAudioError,
+)
 from app.core.constants import (
     INTERVIEW_STATUS_COMPLETED,
     INTERVIEW_STATUS_IN_PROGRESS,
@@ -344,6 +349,30 @@ def submit_voice_answer(
         transcribed_answer = voice_client.transcribe(audio_bytes, mime_type)
     except VoiceConfigurationError as exc:
         raise _voice_not_configured(interview_id, exc) from exc
+    except TranscriptionUnavailableError as exc:
+        # The configured speech model or key cannot be used: retrying will not
+        # help, but the candidate can still answer this same turn in text.
+        logger.error("Speech-to-text is unavailable for interview %s: %s", interview_id, exc)
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Voice transcription is unavailable on this server right now. "
+                "You can continue this interview by typing your answer."
+            ),
+        ) from exc
+    except UnsupportedAudioError as exc:
+        logger.warning("Transcription rejected the audio for interview %s: %s", interview_id, exc)
+        raise HTTPException(
+            status_code=422,
+            detail="The recording could not be transcribed. Please record your answer again.",
+        ) from exc
+    except TranscriptionRateLimitedError as exc:
+        logger.warning("Transcription is rate-limited for interview %s: %s", interview_id, exc)
+        raise HTTPException(
+            status_code=429,
+            detail="Voice transcription is busy right now. Please wait a moment and try again.",
+            headers={"Retry-After": "30"},
+        ) from exc
     except (ValueError, RuntimeError) as exc:
         logger.warning("Transcription failed for interview %s: %s", interview_id, exc)
         raise HTTPException(
