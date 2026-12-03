@@ -133,7 +133,7 @@ def test_config_default_gemini_model():
 def test_stt_model_defaults_when_unset(isolated_env):
     config = isolated_env()
 
-    assert config.GEMINI_STT_MODEL == "gemini-2.5-flash"
+    assert config.GEMINI_STT_MODEL == "gemini-3.5-transcribe"
     assert config.GEMINI_STT_MODEL == config.DEFAULT_GEMINI_STT_MODEL
 
 
@@ -141,7 +141,7 @@ def test_stt_model_defaults_when_unset(isolated_env):
 def test_blank_stt_model_falls_back_to_the_default(isolated_env, blank):
     config = isolated_env(GEMINI_STT_MODEL=blank)
 
-    assert config.GEMINI_STT_MODEL == "gemini-2.5-flash"
+    assert config.GEMINI_STT_MODEL == "gemini-3.5-transcribe"
 
 
 def test_stt_model_honours_an_explicit_value(isolated_env):
@@ -161,7 +161,7 @@ def test_setting_only_the_main_model_leaves_stt_on_its_default(isolated_env):
     config = isolated_env(GEMINI_MODEL="main-llm-model")
 
     assert config.GEMINI_MODEL == "main-llm-model"
-    assert config.GEMINI_STT_MODEL == "gemini-2.5-flash"
+    assert config.GEMINI_STT_MODEL == "gemini-3.5-transcribe"
 
 
 # ---------------------------------------------------------------------------

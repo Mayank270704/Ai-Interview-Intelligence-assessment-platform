@@ -354,3 +354,22 @@ def test_video_answer_is_transcribed_when_tts_is_misconfigured(
     assert body["answered_turn"]["answer"] == "I fine-tuned BERT on the dataset."
     offline_stt.assert_called_once_with(VALID_VIDEO, "video/mp4")
     load_tts.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "error_type",
+    ["TranscriptionUnavailableError", "UnsupportedAudioError", "TranscriptionRateLimitedError"],
+)
+def test_video_route_keeps_its_existing_502_for_classified_transcription_errors(
+    client: TestClient, mocked_ai, mocked_voice, error_type
+):
+    """Pins the video route as unchanged: the new voice-answer error mapping is voice-only."""
+    import app.ai.voice.provider as voice_provider
+
+    started = _start_interview(client)
+    mocked_voice["transcribe"].side_effect = getattr(voice_provider, error_type)("provider detail")
+
+    response = _video_answer(client, started["interview_id"], started["turn_id"])
+
+    assert response.status_code == 502
+    assert response.json() == {"detail": "Failed to transcribe the recorded answer"}

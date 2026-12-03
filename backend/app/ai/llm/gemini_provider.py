@@ -86,7 +86,49 @@ def _parse_duration(value) -> float | None:
     return seconds if seconds >= 0 else None
 
 
-def server_retry_delay(exc: genai_errors.APIError) -> float | None:
+def api_error_status(exc: BaseException) -> int | None:
+    """The HTTP status of a Gemini API error, or None if it is not one.
+
+    The SDK raises two error families: `models.*` calls raise
+    google.genai.errors.APIError (status in `.code`), while the Interactions API
+    raises its own APIError, which the SDK does not export publicly (status in
+    `.status_code`). Reading the attribute, rather than importing that private
+    class, keeps both recognisable without depending on SDK internals.
+    """
+    if isinstance(exc, genai_errors.APIError):
+        return exc.code
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int) and type(exc).__module__.startswith("google.genai"):
+        return status
+    return None
+
+
+def _error_payload(exc: BaseException) -> dict:
+    """The parsed error body: `.details` on models.* errors, `.body` on Interactions."""
+    for attribute in ("details", "body"):
+        payload = getattr(exc, attribute, None)
+        if isinstance(payload, dict):
+            return payload
+    return {}
+
+
+def api_error_reasons(exc: BaseException) -> set[str]:
+    """Machine-readable reasons in a Gemini error, e.g. {"API_KEY_INVALID"}.
+
+    They sit in the structured error body (google.rpc.ErrorInfo details), which
+    the Interactions API error does not repeat in its message text.
+    """
+    error = _error_payload(exc).get("error")
+    if not isinstance(error, dict):
+        return set()
+    reasons = {str(error["status"])} if error.get("status") else set()
+    for detail in error.get("details") or []:
+        if isinstance(detail, dict) and detail.get("reason"):
+            reasons.add(str(detail["reason"]))
+    return reasons
+
+
+def server_retry_delay(exc: BaseException) -> float | None:
     """How long Gemini itself asked the caller to wait, if it said.
 
     A rate-limited response usually carries a google.rpc.RetryInfo detail (and
@@ -95,7 +137,7 @@ def server_retry_delay(exc: genai_errors.APIError) -> float | None:
     limit that has not reset, which is what makes a short fixed backoff useless
     against a per-minute quota.
     """
-    payload = exc.details if isinstance(exc.details, dict) else {}
+    payload = _error_payload(exc)
     error = payload.get("error")
     details = error.get("details") if isinstance(error, dict) else None
     for detail in details or []:
@@ -127,8 +169,9 @@ def call_with_retry(operation, description: str):
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             return operation()
-        except genai_errors.APIError as exc:
-            if exc.code not in TRANSIENT_STATUS_CODES or attempt == MAX_ATTEMPTS:
+        except Exception as exc:
+            status = api_error_status(exc)
+            if status not in TRANSIENT_STATUS_CODES or attempt == MAX_ATTEMPTS:
                 raise
 
             suggested = server_retry_delay(exc)
@@ -142,7 +185,7 @@ def call_with_retry(operation, description: str):
                     "%s failed with retryable status %s; no retry budget left "
                     "(needs %.1fs, %.1fs remaining)",
                     description,
-                    exc.code,
+                    status,
                     delay,
                     max(remaining, 0.0),
                 )
@@ -151,7 +194,7 @@ def call_with_retry(operation, description: str):
             logger.warning(
                 "%s failed with retryable status %s (attempt %s/%s); retrying in %.1fs%s",
                 description,
-                exc.code,
+                status,
                 attempt,
                 MAX_ATTEMPTS,
                 delay,
