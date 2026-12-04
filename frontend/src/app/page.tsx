@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Sora } from "next/font/google";
+import { Inter, Sora } from "next/font/google";
 import Link from "next/link";
 
 import AdaptivePipeline from "@/components/landing/AdaptivePipeline";
@@ -17,6 +17,9 @@ import Statement from "@/components/landing/Statement";
 import "./landing.css";
 
 const sora = Sora({ subsets: ["latin"], weight: ["500", "600", "700"], variable: "--font-display" });
+// The landing keeps its current typography until its own redesign step; the
+// application no longer loads Inter, so the landing loads it for itself.
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
   title: "Adaptive AI interviews that understand your answers",
@@ -32,7 +35,7 @@ export const metadata: Metadata = {
 
 export default function HomePage() {
   return (
-    <div className={`lp ${sora.variable}`}>
+    <div className={`lp ${sora.variable} ${inter.variable}`}>
       {/* Scroll-reveal hides content until it animates in. Gate that on JS being
           present so the page is fully readable without it. Runs during parse,
           before first paint, so there is no flash. */}

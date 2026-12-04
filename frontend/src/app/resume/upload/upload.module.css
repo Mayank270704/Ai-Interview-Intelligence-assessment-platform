@@ -1,0 +1,46 @@
+/* Resume upload page frame. */
+
+.page {
+  display: grid;
+  gap: var(--space-6);
+  max-width: var(--container-app);
+  margin: 0 auto;
+  padding: var(--space-6) var(--gutter) var(--space-9);
+}
+
+/* The page's own grid gap spaces its blocks; the header's default margin
+   would double it. */
+.head { margin-bottom: 0; }
+.title:focus { outline: none; }
+
+/* Upload area and status stay at a readable width; the profile gets the page. */
+.head,
+.block {
+  max-width: 48rem;
+  width: 100%;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.profile {
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--rule);
+}
+
+.footerActions {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--rule);
+}
+.footerActions p {
+  font-weight: 600;
+}
+
+@media (max-width: 560px) {
+  .actions > * { flex: 1 1 100%; }
+}

@@ -1,112 +1,309 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
+import { interviewFlowSteps, profileHref } from "@/components/flow/interviewFlow";
+import {
+  Button,
+  ButtonLink,
+  EmptyState,
+  FlowSteps,
+  Icon,
+  Notice,
+  RadioCards,
+  SegmentedControl,
+  TextField,
+} from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
+import { useValidatedField } from "@/hooks/useValidatedField";
 import type { QuestionDifficulty } from "@/services/api/types";
 import { startInterview } from "@/services/interview";
+import {
+  DEFAULT_DIFFICULTY,
+  DEFAULT_FORMAT,
+  DIFFICULTIES,
+  FORMATS,
+  type InterviewFormat,
+  browserRecordingEnvironment,
+  difficultyLabel,
+  formatLabel,
+  interviewRoomHref,
+  objectiveSuggestions,
+  recordingSupport,
+  startErrorKind,
+  startErrorMessage,
+  validateObjective,
+} from "@/services/interview/setup";
+import { recallProfile } from "@/services/resume/profile-memory";
 
-type InterviewMode = "text" | "voice" | "video";
+import styles from "./setup.module.css";
 
-export default function InterviewSetupForm() {
+const UNSUPPORTED_NOTE = "Recording isn't available in this browser. Use Text, or open this page in a current version of Chrome, Edge, Firefox or Safari.";
+
+function Setup({ resumeId }: { resumeId: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const resumeId = searchParams.get("resumeId");
+  const { user } = useAuth();
 
-  const [objective, setObjective] = useState("");
-  const [difficulty, setDifficulty] = useState<QuestionDifficulty>("medium");
-  const [mode, setMode] = useState<InterviewMode>("text");
+  // Same-visit profile, if the resume was uploaded in this tab (memory only).
+  const remembered = recallProfile(user?.id, resumeId);
+  const candidateId = searchParams.get("candidateId") ?? remembered?.result.candidate_id ?? null;
+  const profile = remembered?.result.profile ?? null;
+  const suggestions = objectiveSuggestions(profile);
+
+  const objective = useValidatedField(validateObjective);
+  const [difficulty, setDifficulty] = useState<QuestionDifficulty>(DEFAULT_DIFFICULTY);
+  const [format, setFormat] = useState<InterviewFormat>(DEFAULT_FORMAT);
+  const [support, setSupport] = useState<Record<InterviewFormat, boolean>>({ text: true, voice: true, video: true });
   const [submitting, setSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ kind: "resume" | "retryable"; message: string } | null>(null);
 
-  if (!resumeId) {
-    return (
-      <main className="narrow">
-        <h1>Interview setup</h1>
-        <div className="error-banner" role="alert">No resume was found for this session. Please upload your resume again.</div>
-      </main>
-    );
-  }
+  // Checked after mount (browser APIs); asks for no permission.
+  useEffect(() => {
+    const detected = recordingSupport(browserRecordingEnvironment());
+    setSupport(detected);
+    setFormat((current) => (detected[current] ? current : "text"));
+  }, []);
 
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!objective.trim() || submitting) {
+  const start = async () => {
+    if (submitting) {
       return;
     }
-
+    if (!objective.check()) {
+      objective.focus();
+      return;
+    }
     setSubmitting(true);
-    setErrorMessage(null);
-
+    setFailure(null);
     try {
-      const question = await startInterview(resumeId, objective.trim(), difficulty);
-      router.push(`/interview/${mode}?interviewId=${question.interview_id}`);
+      // Unchanged request: POST /interviews { resume_id, objective, difficulty }.
+      const question = await startInterview(resumeId, objective.value.trim(), difficulty);
+      // Unchanged navigation; stays in its loading state until the room loads.
+      router.push(interviewRoomHref(format, question.interview_id));
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Something went wrong.");
+      const kind = startErrorKind(error);
+      if (kind === "objective" && !objective.check()) {
+        // Only possible if the value changed under us; point at the field.
+        objective.focus();
+      } else {
+        // A server 422 for a value that passes here must still be visible:
+        // say so in the summary rather than failing silently.
+        setFailure({ kind: kind === "objective" ? "retryable" : kind, message: startErrorMessage(error) });
+      }
       setSubmitting(false);
     }
   };
 
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    void start();
+  };
+
+  const selectedDifficulty = DIFFICULTIES.find((option) => option.value === difficulty);
+  const resumeLabel = profile
+    ? (profile.identity.full_name ?? remembered?.fileName ?? "Your resume")
+    : "Your saved resume";
+
   return (
-    <main className="narrow">
-      <div className="page-header">
-        <h1>Set up your interview</h1>
-        <p>Tell us what role or topic this interview should focus on.</p>
-      </div>
+    <>
+      <FlowSteps steps={interviewFlowSteps({ resumeId, candidateId })} current="setup" />
 
-      <form onSubmit={handleSubmit}>
-        <label className="label" htmlFor="objective">
-          Interview objective
-        </label>
-        <input
-          id="objective"
-          className="field"
-          type="text"
-          placeholder="e.g. Machine Learning Engineer"
-          value={objective}
-          onChange={(event) => setObjective(event.target.value)}
-          disabled={submitting}
-          required
-        />
+      <header className={`page-head ${styles.head}`}>
+        <h1 className="page-head__title">Set up your interview</h1>
+        <p className="page-head__lede">
+          Choose what the interview should focus on and how you want to answer. Questions come from your
+          resume and adapt to each answer you give.
+        </p>
+      </header>
 
-        <label className="label" htmlFor="difficulty">
-          Difficulty
-        </label>
-        <select
-          id="difficulty"
-          className="field"
-          value={difficulty}
-          onChange={(event) => setDifficulty(event.target.value as QuestionDifficulty)}
-          disabled={submitting}
-        >
-          <option value="easy">Easy</option>
-          <option value="medium">Medium</option>
-          <option value="hard">Hard</option>
-        </select>
+      <form className={styles.layout} onSubmit={handleSubmit} noValidate aria-busy={submitting}>
+        <div className={styles.fields}>
+          <section className={styles.resume} aria-labelledby="setup-resume">
+            <h2 id="setup-resume" className={styles.sectionTitle}>
+              Resume
+            </h2>
+            {profile ? (
+              <div className={styles.resumeCard}>
+                <Icon name="document" size={22} className={styles.resumeIcon} />
+                <div>
+                  <p className={styles.resumeName}>{resumeLabel}</p>
+                  <p className={styles.muted}>
+                    {remembered?.fileName}. {profile.claims.length} claim{profile.claims.length === 1 ? "" : "s"} and{" "}
+                    {profile.experience.length} experience entr{profile.experience.length === 1 ? "y" : "ies"} the
+                    interview can ask about.
+                  </p>
+                </div>
+                <Link href={profileHref(resumeId, candidateId)} className={styles.resumeLink}>
+                  Review profile
+                </Link>
+              </div>
+            ) : (
+              <div className={styles.resumeCard}>
+                <Icon name="document" size={22} className={styles.resumeIcon} />
+                <div>
+                  <p className={styles.resumeName}>Your saved resume</p>
+                  <p className={styles.muted}>The interview uses the profile extracted when you uploaded it.</p>
+                </div>
+                <Link href="/resume/upload" className={styles.resumeLink}>
+                  Use a different resume
+                </Link>
+              </div>
+            )}
+          </section>
 
-        <label className="label" htmlFor="mode">
-          Interview format
-        </label>
-        <select
-          id="mode"
-          className="field"
-          value={mode}
-          onChange={(event) => setMode(event.target.value as InterviewMode)}
-          disabled={submitting}
-        >
-          <option value="text">Text — type your answers</option>
-          <option value="voice">Voice — speak your answers</option>
-          <option value="video">Video — record yourself answering</option>
-        </select>
+          <section aria-labelledby="setup-focus" className={styles.group}>
+            <h2 id="setup-focus" className={styles.sectionTitle}>
+              Focus
+            </h2>
+            <TextField
+              id="objective"
+              label="Role or topic"
+              hint="The job you're preparing for, or a subject such as system design."
+              placeholder="e.g. Backend engineer"
+              autoComplete="off"
+              required
+              disabled={submitting}
+              error={objective.error}
+              {...objective.inputProps}
+            />
+            {suggestions.length > 0 && (
+              <div className={styles.suggestions}>
+                <p className={styles.muted} id="suggestions-label">
+                  From your resume:
+                </p>
+                <ul className={styles.suggestionList} aria-labelledby="suggestions-label">
+                  {suggestions.map((title) => (
+                    <li key={title}>
+                      <button
+                        type="button"
+                        className={styles.suggestion}
+                        aria-pressed={objective.value.trim() === title}
+                        onClick={() => objective.set(title)}
+                        disabled={submitting}
+                      >
+                        {title}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
 
-        {errorMessage && <div className="error-banner" role="alert">{errorMessage}</div>}
+          <section aria-labelledby="setup-difficulty-title" className={styles.group}>
+            <h2 id="setup-difficulty-title" className={styles.sectionTitle}>
+              Difficulty
+            </h2>
+            <SegmentedControl
+              legend="Starting difficulty"
+              value={difficulty}
+              onChange={setDifficulty}
+              disabled={submitting}
+              hint="Where the interview starts. It moves up or down one level as you answer."
+              options={DIFFICULTIES.map(({ value, label }) => ({ value, label }))}
+            />
+            <p className={styles.choiceNote} aria-live="polite">
+              <strong>{selectedDifficulty?.label}:</strong> {selectedDifficulty?.description}
+            </p>
+          </section>
 
-        <div className="actions">
-          <button type="submit" className="button" disabled={submitting || !objective.trim()}>
-            {submitting && <span className="spinner" aria-hidden="true" />}
-            {submitting ? "Starting interview…" : "Start Interview"}
-          </button>
+          <section aria-labelledby="setup-format-title" className={styles.group}>
+            <h2 id="setup-format-title" className={styles.sectionTitle}>
+              Format
+            </h2>
+            <RadioCards
+              legend="How you'll answer"
+              value={format}
+              onChange={setFormat}
+              disabled={submitting}
+              options={FORMATS.map((option) => ({
+                value: option.value,
+                label: option.label,
+                icon: option.icon,
+                description: option.description,
+                note: support[option.value] ? option.needs : UNSUPPORTED_NOTE,
+                disabled: !support[option.value],
+              }))}
+            />
+            {format !== "text" && (
+              <p className={styles.choiceNote}>
+                Your browser asks for permission the first time you record an answer.
+              </p>
+            )}
+          </section>
         </div>
+
+        <aside className={styles.summary} aria-labelledby="setup-summary">
+          <h2 id="setup-summary" className={styles.sectionTitle}>
+            Your interview
+          </h2>
+          <dl className={styles.summaryList}>
+            <div>
+              <dt>Focus</dt>
+              <dd>{objective.value.trim() || <span className={styles.unset}>Not chosen yet</span>}</dd>
+            </div>
+            <div>
+              <dt>Starts at</dt>
+              <dd>{difficultyLabel(difficulty)}</dd>
+            </div>
+            <div>
+              <dt>Format</dt>
+              <dd>{formatLabel(format)}</dd>
+            </div>
+            <div>
+              <dt>Resume</dt>
+              <dd>{resumeLabel}</dd>
+            </div>
+          </dl>
+
+          {failure && (
+            <Notice
+              tone="error"
+              title="The interview didn't start"
+              actions={
+                failure.kind === "resume" ? (
+                  <ButtonLink href="/resume/upload" size="sm" variant="secondary">
+                    Upload a resume
+                  </ButtonLink>
+                ) : undefined
+              }
+            >
+              {failure.message}
+            </Notice>
+          )}
+
+          <Button type="submit" block loading={submitting}>
+            {submitting ? "Starting interview…" : failure?.kind === "retryable" ? "Try again" : "Start interview"}
+          </Button>
+          <p className={styles.muted} role="status">
+            {submitting ? "Preparing your first question. This can take a moment." : ""}
+          </p>
+        </aside>
       </form>
+    </>
+  );
+}
+
+export default function InterviewSetupForm() {
+  const searchParams = useSearchParams();
+  const resumeId = searchParams.get("resumeId");
+
+  return (
+    <main className={styles.page}>
+      {resumeId ? (
+        <Setup key={resumeId} resumeId={resumeId} />
+      ) : (
+        <EmptyState
+          icon="document"
+          title="Choose a resume first"
+          headingLevel={1}
+          actions={<ButtonLink href="/resume/upload">Upload a resume</ButtonLink>}
+        >
+          Interviews are built from your resume. Upload it, then choose Set up interview.
+        </EmptyState>
+      )}
     </main>
   );
 }

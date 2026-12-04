@@ -1,45 +1,230 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { interviewFlowSteps, profileHref, setupHref } from "@/components/flow/interviewFlow";
+import { Button, ButtonLink, EmptyState, FlowSteps, Notice, Skeleton, TextAreaField } from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
 import type { ATSScoreResponse } from "@/services/api/types";
 import { getAtsScore } from "@/services/resume";
+import {
+  JOB_DESCRIPTION_MAX,
+  atsErrorKind,
+  atsErrorMessage,
+  validateJobDescription,
+} from "@/services/resume/ats-explain";
+import { recallProfile } from "@/services/resume/profile-memory";
 
-type Status = "idle" | "scoring" | "done" | "error";
+import styles from "./analysis.module.css";
+import { AtsResults } from "./AtsResults";
 
-function KeywordList({ title, items }: { title: string; items: string[] }) {
-  if (items.length === 0) {
-    return null;
-  }
-  return (
-    <div>
-      <h3>{title}</h3>
-      <div className="badge-row">
-        {items.map((item) => (
-          <span key={item} className="badge">
-            {item}
-          </span>
-        ))}
-      </div>
-    </div>
+type Status = "scoring" | "done" | "error" | "not-found";
+
+function Analysis({ resumeId }: { resumeId: string }) {
+  const { user } = useAuth();
+  // candidateId isn't part of this page's URL; the in-memory profile (same
+  // visit only) supplies it when available. Setup works with resumeId alone.
+  const candidateId = recallProfile(user?.id, resumeId)?.result.candidate_id ?? null;
+
+  const [jobDescription, setJobDescription] = useState("");
+  const [jdError, setJdError] = useState<string | null>(null);
+  const [status, setStatus] = useState<Status>("scoring");
+  const [result, setResult] = useState<ATSScoreResponse | null>(null);
+  const [scoredWith, setScoredWith] = useState("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const resultsHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const focusResults = useRef(false);
+  const lastAttempt = useRef("");
+  const autoScored = useRef(false);
+
+  const score = useCallback(
+    async (text: string) => {
+      lastAttempt.current = text;
+      setStatus("scoring");
+      setErrorMessage(null);
+      setAnnouncement(text.trim() ? "Scoring against the job description." : "Scoring your resume.");
+      try {
+        const response = await getAtsScore(resumeId, text);
+        setResult(response);
+        setScoredWith(text.trim());
+        setStatus("done");
+        setAnnouncement(
+          `Scored ${response.ats_score} out of 100 for ${response.mode === "jd_match" ? "match with the job description" : "resume readiness"}.`
+        );
+      } catch (error) {
+        setStatus(atsErrorKind(error) === "not-found" ? "not-found" : "error");
+        setErrorMessage(atsErrorMessage(error));
+        setAnnouncement("");
+      }
+    },
+    [resumeId]
   );
-}
 
-function FeedbackList({ title, items }: { title: string; items: string[] }) {
-  if (items.length === 0) {
-    return null;
+  // Readiness needs no input and the scorer is deterministic and read-only,
+  // so score it straight away instead of making the first step a click.
+  useEffect(() => {
+    // Once per mount, including under React's development double-invoke.
+    if (autoScored.current) {
+      return;
+    }
+    autoScored.current = true;
+    void score("");
+  }, [score]);
+
+  // Move focus to the results only after a score the candidate asked for.
+  useEffect(() => {
+    if (status === "done" && focusResults.current) {
+      focusResults.current = false;
+      resultsHeadingRef.current?.focus();
+    }
+  }, [status]);
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (status === "scoring") {
+      return;
+    }
+    const problem = validateJobDescription(jobDescription);
+    setJdError(problem);
+    if (problem) {
+      return;
+    }
+    focusResults.current = true;
+    void score(jobDescription);
+  };
+
+  if (status === "not-found") {
+    return (
+      <EmptyState
+        icon="document"
+        title="We couldn't find this resume"
+        headingLevel={1}
+        actions={<ButtonLink href="/resume/upload">Upload a resume</ButtonLink>}
+      >
+        {errorMessage}
+      </EmptyState>
+    );
   }
+
+  const trimmed = jobDescription.trim();
+  const willMatch = trimmed.length > 0;
+  const scoring = status === "scoring";
+  const stale = result !== null && trimmed !== scoredWith;
+
   return (
-    <div>
-      <h3>{title}</h3>
-      <ul>
-        {items.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-    </div>
+    <>
+      <FlowSteps
+        steps={interviewFlowSteps({ resumeId, candidateId, analysisDone: result !== null })}
+        current="analysis"
+      />
+
+      <header className={`page-head ${styles.head}`}>
+        <h1 className="page-head__title">ATS analysis</h1>
+        <p className="page-head__lede">
+          See how complete your resume is, or how well it matches a job you&apos;re applying for, and what to
+          change.
+        </p>
+        <div className="page-head__actions">
+          <ButtonLink href={profileHref(resumeId, candidateId)} variant="quiet" size="sm" icon="arrow-left">
+            Back to your profile
+          </ButtonLink>
+        </div>
+      </header>
+
+      <p className="visually-hidden" role="status">
+        {announcement}
+      </p>
+
+      <div className={styles.layout}>
+        <form className={styles.form} onSubmit={handleSubmit} noValidate aria-labelledby="ats-form-title">
+          <h2 id="ats-form-title" className={styles.formTitle}>
+            Score against a job
+          </h2>
+          <TextAreaField
+            label="Job description"
+            optional
+            hint="Paste the posting to score how well your resume matches it. Leave it empty to score your resume on its own."
+            rows={10}
+            value={jobDescription}
+            onChange={(event) => {
+              setJobDescription(event.target.value);
+              if (jdError) {
+                setJdError(validateJobDescription(event.target.value));
+              }
+            }}
+            onBlur={() => setJdError(validateJobDescription(jobDescription))}
+            error={jdError}
+            disabled={scoring}
+            spellCheck={false}
+          />
+          <p className={styles.counter} aria-live="off">
+            {trimmed.length.toLocaleString("en")} / {JOB_DESCRIPTION_MAX.toLocaleString("en")} characters
+          </p>
+          <Button type="submit" block loading={scoring}>
+            {scoring ? "Scoring…" : willMatch ? "Score against this job" : "Score readiness"}
+          </Button>
+          {willMatch && (
+            <Button
+              variant="quiet"
+              size="sm"
+              disabled={scoring}
+              onClick={() => {
+                setJobDescription("");
+                setJdError(null);
+              }}
+            >
+              Clear the job description
+            </Button>
+          )}
+        </form>
+
+        <div className={styles.output} aria-busy={scoring}>
+          {status === "error" && (
+            <Notice
+              tone="error"
+              title="Your resume wasn't scored"
+              actions={
+                <Button variant="secondary" size="sm" icon="refresh" onClick={() => void score(lastAttempt.current)}>
+                  Try again
+                </Button>
+              }
+            >
+              {errorMessage}
+            </Notice>
+          )}
+
+          {scoring && !result && (
+            <div className={styles.loading} aria-hidden="true">
+              <Skeleton variant="title" />
+              <Skeleton variant="block" />
+              <Skeleton width="70%" />
+              <Skeleton width="85%" />
+            </div>
+          )}
+
+          {result && (
+            <div className={scoring ? styles.dimmed : undefined}>
+              <AtsResults result={result} headingRef={resultsHeadingRef} stale={stale} />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {result && (
+        <section className={styles.next} aria-labelledby="ats-next">
+          <h2 id="ats-next">Ready to practise?</h2>
+          <p>The interview asks about the experience and claims in this resume.</p>
+          <div className={styles.nextActions}>
+            <ButtonLink href={setupHref(resumeId, candidateId)}>Set up interview</ButtonLink>
+            <ButtonLink href={profileHref(resumeId, candidateId)} variant="secondary">
+              Back to your profile
+            </ButtonLink>
+          </div>
+        </section>
+      )}
+    </>
   );
 }
 
@@ -47,145 +232,20 @@ export default function ResumeAnalysis() {
   const searchParams = useSearchParams();
   const resumeId = searchParams.get("resumeId");
 
-  const [jobDescription, setJobDescription] = useState("");
-  const [status, setStatus] = useState<Status>("idle");
-  const [result, setResult] = useState<ATSScoreResponse | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  if (!resumeId) {
-    return (
-      <main className="narrow">
-        <div className="page-header">
-          <h1>Resume analysis</h1>
-        </div>
-        <div className="error-banner" role="alert">
-          No resume was specified. Upload a resume first to see its ATS score.
-        </div>
-        <div className="actions">
-          <Link href="/resume/upload" className="button">
-            Upload a resume
-          </Link>
-        </div>
-      </main>
-    );
-  }
-
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (status === "scoring") {
-      return;
-    }
-
-    setStatus("scoring");
-    setErrorMessage(null);
-
-    try {
-      const score = await getAtsScore(resumeId, jobDescription);
-      setResult(score);
-      setStatus("done");
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Something went wrong.");
-      setStatus("error");
-    }
-  };
-
   return (
-    <main className="narrow">
-      <div className="page-header">
-        <h1>Resume analysis</h1>
-        <p>
-          Score your resume on general ATS readiness, or paste a job description to score it against
-          that specific role.
-        </p>
-      </div>
-
-      <form onSubmit={handleSubmit}>
-        <label className="label" htmlFor="job-description">
-          Job description (optional)
-        </label>
-        <textarea
-          id="job-description"
-          className="field"
-          rows={6}
-          value={jobDescription}
-          onChange={(event) => setJobDescription(event.target.value)}
-          disabled={status === "scoring"}
-          placeholder="Paste the job description here to score against it…"
-        />
-
-        {status === "error" && errorMessage && <div className="error-banner" role="alert">{errorMessage}</div>}
-
-        <div className="actions">
-          <button type="submit" className="button" disabled={status === "scoring"}>
-            {status === "scoring" && <span className="spinner" aria-hidden="true" />}
-            {status === "scoring" ? "Scoring…" : "Score my resume"}
-          </button>
-        </div>
-      </form>
-
-      {result && (
-        <>
-          <div className="card">
-            <div className="score-hero">
-              <span className="score-value">{result.ats_score}</span>
-              <span className="score-max">/ 100</span>
-            </div>
-            <p className="progress-label">
-              {result.mode === "jd_match"
-                ? "Match against the job description you provided"
-                : "General ATS readiness (no job description provided)"}
-            </p>
-          </div>
-
-          {(result.matched_keywords.length > 0 ||
-            result.missing_keywords.length > 0 ||
-            result.matched_skills.length > 0 ||
-            result.missing_skills.length > 0) && (
-            <div className="card">
-              <h2>Keywords and skills</h2>
-              <KeywordList title="Matched keywords" items={result.matched_keywords} />
-              <KeywordList title="Missing keywords" items={result.missing_keywords} />
-              <KeywordList title="Matched skills" items={result.matched_skills} />
-              <KeywordList title="Missing skills" items={result.missing_skills} />
-            </div>
-          )}
-
-          {(result.section_feedback.length > 0 ||
-            result.experience_feedback.length > 0 ||
-            result.project_feedback.length > 0 ||
-            result.measurable_impact_feedback.length > 0 ||
-            result.suggestions.length > 0) && (
-            <div className="card">
-              <h2>Feedback</h2>
-              <FeedbackList title="Sections" items={result.section_feedback} />
-              <FeedbackList title="Experience" items={result.experience_feedback} />
-              <FeedbackList title="Projects" items={result.project_feedback} />
-              <FeedbackList title="Measurable impact" items={result.measurable_impact_feedback} />
-              <FeedbackList title="Suggestions" items={result.suggestions} />
-            </div>
-          )}
-
-          {result.diagnostics.length > 0 && (
-            <div className="card">
-              <h2>Diagnostics</h2>
-              {result.diagnostics.map((diagnostic, index) => (
-                <div className="diagnostic" key={`${diagnostic.type}-${index}`}>
-                  <p>
-                    <span className="badge">{diagnostic.section}</span> {diagnostic.explanation}
-                  </p>
-                  {diagnostic.affected_text && (
-                    <p className="diagnostic-fix">
-                      <em>{diagnostic.affected_text}</em>
-                    </p>
-                  )}
-                  <p className="diagnostic-fix">
-                    <strong>Fix:</strong> {diagnostic.actionable_fix}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </>
+    <main className={styles.page}>
+      {resumeId ? (
+        // Keyed so a different resumeId starts fresh rather than mixing results.
+        <Analysis key={resumeId} resumeId={resumeId} />
+      ) : (
+        <EmptyState
+          icon="document"
+          title="Choose a resume to analyse"
+          headingLevel={1}
+          actions={<ButtonLink href="/resume/upload">Upload a resume</ButtonLink>}
+        >
+          This page needs a resume. Upload one, then choose Check ATS score.
+        </EmptyState>
       )}
     </main>
   );

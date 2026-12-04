@@ -1,0 +1,236 @@
+/* ---------------------------------------------------------------------------
+   Application shell: skip link, header, account menu, content wrapper.
+   --------------------------------------------------------------------------- */
+
+.skip-link {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: var(--z-overlay);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--ink);
+  color: #ffffff;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+.skip-link:focus-visible {
+  transform: none;
+  color: #ffffff;
+}
+
+/* Focused programmatically after navigation; the ring would only confuse. */
+.app-content:focus { outline: none; }
+
+/* --- Header -------------------------------------------------------------- */
+
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-header);
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+}
+.app-header__inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: var(--container-app);
+  min-height: 3.5rem;
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+/* The interview room: same bar, nothing to misclick. */
+.app-header[data-variant="focus"] .app-header__inner { min-height: 3rem; }
+
+.app-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  color: var(--ink);
+  font-weight: 600;
+  font-stretch: var(--stretch-heading);
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.app-brand:hover { color: var(--ink); }
+.app-brand svg { flex-shrink: 0; }
+
+/* --- Navigation ---------------------------------------------------------- */
+
+.app-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+  min-height: 2.75rem;
+}
+
+.app-nav__links {
+  display: flex;
+  gap: var(--space-1);
+  margin: 0 var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.app-nav__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  color: var(--slate);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+  box-shadow: inset 0 -2px 0 transparent;
+  transition: color var(--dur-feedback) var(--ease-out), box-shadow var(--dur-feedback) var(--ease-out);
+}
+.app-nav__link:hover { color: var(--ink); }
+.app-nav__link[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--cobalt);
+}
+
+/* --- Account menu -------------------------------------------------------- */
+
+.account { position: relative; }
+
+.account__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  max-width: 17rem;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background-color var(--dur-feedback) var(--ease-out);
+}
+.account__trigger:hover,
+.account__trigger[aria-expanded="true"] { background: var(--wash); }
+
+.account__initial {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+  border-radius: var(--radius-round);
+  background: var(--ink);
+  color: #ffffff;
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.account__email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--slate);
+}
+.account__chevron {
+  flex-shrink: 0;
+  color: var(--slate);
+  transition: transform var(--dur-state) var(--ease-out);
+}
+.account__trigger[aria-expanded="true"] .account__chevron { transform: rotate(180deg); }
+
+.account__panel {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  z-index: var(--z-overlay);
+  width: 16rem;
+  padding: var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-overlay);
+  animation: panel-in var(--dur-state) var(--ease-out);
+}
+.account__panel[hidden] { display: none; }
+@keyframes panel-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+
+.account__who {
+  display: grid;
+  gap: 0.125rem;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  color: var(--slate);
+  font-size: var(--text-xs);
+}
+.account__who span {
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* Navigation repeats here only on phones, where the header has no room. */
+.account__links {
+  display: none;
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+.account__link,
+.account__logout {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.account__link:hover,
+.account__logout:hover:not(:disabled) { background: var(--wash); color: var(--ink); }
+.account__link[aria-current="page"] { font-weight: 600; }
+
+/* Log out is set apart from navigation: its own ruled section. */
+.account__logout {
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--rule);
+  border-radius: 0 0 var(--radius-control) var(--radius-control);
+  padding-top: var(--space-1);
+}
+.account__logout:disabled { opacity: 0.6; cursor: progress; }
+
+/* --- Phones -------------------------------------------------------------- */
+
+@media (max-width: 640px) {
+  .app-nav__links { display: none; }
+  .account__links { display: block; }
+  .account__email { display: none; }
+  .account__trigger { padding-inline: var(--space-1); }
+}
+
+/* Narrow phones: the mark carries the brand; the name stays for assistive tech. */
+@media (max-width: 440px) {
+  .app-header__inner { gap: var(--space-2); }
+  .app-header[data-variant="app"] .app-brand__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}

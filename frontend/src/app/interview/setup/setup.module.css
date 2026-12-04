@@ -1,0 +1,153 @@
+/* Interview setup page. */
+
+.page {
+  display: grid;
+  gap: var(--space-6);
+  max-width: var(--container-app);
+  margin: 0 auto;
+  padding: var(--space-6) var(--gutter) var(--space-9);
+}
+
+.head { margin-bottom: 0; max-width: 48rem; }
+
+/* Choices on the left; the summary and Start stay in view on the right. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 20rem);
+  gap: var(--space-8);
+  align-items: start;
+}
+
+.fields {
+  display: grid;
+  gap: var(--space-7);
+  min-width: 0;
+  max-width: 44rem;
+}
+
+.group {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sectionTitle {
+  font-size: var(--text-lg);
+}
+
+.muted {
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+
+/* --- Resume context ------------------------------------------------------ */
+
+.resume { display: grid; gap: var(--space-3); }
+.resumeCard {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+.resumeIcon { color: var(--slate); }
+.resumeName {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.resumeLink {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* --- Objective suggestions ---------------------------------------------- */
+
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.suggestionList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.suggestion {
+  min-height: 2.25rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background-color var(--dur-feedback) var(--ease-out), border-color var(--dur-feedback) var(--ease-out);
+}
+.suggestion:hover:not(:disabled) { background: var(--wash); }
+.suggestion[aria-pressed="true"] {
+  border-color: var(--cobalt);
+  background: var(--cobalt-tint);
+  color: var(--cobalt-deep);
+  font-weight: 600;
+}
+.suggestion:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.choiceNote {
+  max-width: var(--measure);
+  font-size: var(--text-sm);
+}
+
+/* --- Summary ------------------------------------------------------------- */
+
+.summary {
+  position: sticky;
+  top: calc(3.5rem + var(--space-5));
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+.summaryList {
+  display: grid;
+  margin: 0;
+}
+.summaryList div {
+  display: grid;
+  gap: 0.125rem;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--rule);
+}
+.summaryList div:first-child { border-top: 0; padding-top: 0; }
+.summaryList dt {
+  color: var(--slate);
+  font-size: var(--text-xs);
+}
+.summaryList dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.unset {
+  color: var(--slate);
+  font-weight: 400;
+}
+
+/* Tablet and phone: one column; the summary and Start follow the choices. */
+@media (max-width: 960px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-7); }
+  .summary { position: static; }
+}
+@media (max-width: 560px) {
+  .resumeCard { grid-template-columns: auto minmax(0, 1fr); }
+  .resumeLink { grid-column: 2; }
+  .summary { padding: var(--space-4); }
+}

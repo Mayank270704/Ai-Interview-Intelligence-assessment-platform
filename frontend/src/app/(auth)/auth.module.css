@@ -1,0 +1,89 @@
+/* Login and signup frame. Page-scoped, so it lives beside the route group. */
+
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 26rem) minmax(0, 30rem);
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--space-8);
+  /* Overrides the legacy app-wide <main> width and padding. */
+  max-width: var(--container-app);
+  margin: 0 auto;
+  padding: var(--space-8) var(--gutter) var(--space-9);
+}
+
+.form { min-width: 0; }
+
+/* --- Form ---------------------------------------------------------------- */
+
+.notice { margin-top: var(--space-5); }
+.actions { margin-top: var(--space-6); }
+
+.switch {
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--rule);
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+
+/* Signup, when the address must be confirmed before a session exists. */
+.confirm {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+}
+.confirm h1:focus { outline: none; }
+.confirm p { max-width: 40ch; }
+.confirmIcon { color: var(--verified); }
+.confirmHint {
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+
+/* --- The worked example ------------------------------------------------- */
+
+.specimen {
+  display: grid;
+  gap: var(--space-5);
+  margin: var(--space-6) 0 0;
+  padding-left: var(--space-6);
+  border-left: 1px solid var(--rule);
+}
+
+.claim,
+.question {
+  display: grid;
+  gap: var(--space-2);
+}
+.claim p:last-child { max-width: 36ch; }
+
+.question p:last-child {
+  font-size: var(--text-xl);
+  line-height: 1.4;
+  max-width: 30ch;
+}
+
+.source {
+  font-size: var(--text-sm);
+  color: var(--slate);
+}
+
+.caption {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--rule);
+  font-size: var(--text-sm);
+  color: var(--slate);
+  max-width: 44ch;
+}
+
+/* Tablets and phones: the form is the whole page. The example is context, not
+   content, so it goes rather than pushing the form down. */
+@media (max-width: 860px) {
+  .page {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: calc(26rem + 2 * var(--gutter));
+    padding-top: var(--space-6);
+  }
+  .specimen { display: none; }
+}
