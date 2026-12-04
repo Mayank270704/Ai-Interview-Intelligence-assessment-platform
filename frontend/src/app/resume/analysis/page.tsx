@@ -1,7 +1,13 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import RequireAuth from "@/components/RequireAuth";
 import ResumeAnalysis from "./ResumeAnalysis";
+
+export const metadata: Metadata = {
+  title: "Resume analysis",
+  robots: { index: false },
+};
 
 export default function ResumeAnalysisPage() {
   return (

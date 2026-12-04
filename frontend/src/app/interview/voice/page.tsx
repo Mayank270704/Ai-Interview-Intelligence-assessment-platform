@@ -1,7 +1,13 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import RequireAuth from "@/components/RequireAuth";
 import MediaInterviewSession from "../MediaInterviewSession";
+
+export const metadata: Metadata = {
+  title: "Voice interview",
+  robots: { index: false },
+};
 
 export default function VoiceInterviewPage() {
   return (

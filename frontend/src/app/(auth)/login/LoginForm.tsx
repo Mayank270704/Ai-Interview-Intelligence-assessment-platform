@@ -4,28 +4,45 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { Button, Notice, PageHeader, PasswordField, TextField } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useValidatedField } from "@/hooks/useValidatedField";
+import { authErrorMessage } from "@/services/auth/messages";
+import { safeNextPath, withNext } from "@/services/auth/redirect";
+import { validateEmail, validateLoginPassword } from "@/services/auth/validation";
+
+import styles from "../auth.module.css";
 
 export default function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = searchParams.get("next");
+  const rawNext = searchParams.get("next");
+  // Only an on-site path is honoured; anything else goes to the dashboard.
+  const destination = safeNextPath(rawNext);
   const { status, logIn } = useAuth();
 
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const email = useValidatedField(validateEmail);
+  const password = useValidatedField(validateLoginPassword);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (status === "authenticated") {
-      router.replace(next ?? "/dashboard");
+      router.replace(destination);
     }
-  }, [status, next, router]);
+  }, [status, destination, router]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (submitting || !email.trim() || !password) {
+    if (submitting) {
+      return;
+    }
+
+    const emailOk = email.check();
+    const passwordOk = password.check();
+    if (!emailOk || !passwordOk) {
+      // Focus the first field that needs attention; its message is linked to it.
+      (emailOk ? password : email).focus();
       return;
     }
 
@@ -33,63 +50,62 @@ export default function LoginForm() {
     setErrorMessage(null);
 
     try {
-      await logIn(email.trim(), password);
-      router.replace(next ?? "/dashboard");
+      await logIn(email.value.trim(), password.value);
+      // Stays in its loading state until the next page replaces this one.
+      router.replace(destination);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Something went wrong.");
+      setErrorMessage(authErrorMessage("login", error));
       setSubmitting(false);
     }
   };
 
   return (
-    <main className="narrow">
-      <div className="page-header">
-        <h1>Log in</h1>
-        <p>Sign in to continue your interview practice.</p>
-      </div>
+    <>
+      <PageHeader title="Log in" lede="Continue your interview practice where you left off." />
 
-      <form onSubmit={handleSubmit}>
-        <label className="label" htmlFor="email">
-          Email
-        </label>
-        <input
+      <form onSubmit={handleSubmit} noValidate>
+        <TextField
           id="email"
-          className="field"
+          label="Email"
           type="email"
           autoComplete="email"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          disabled={submitting}
+          inputMode="email"
+          autoCapitalize="none"
+          spellCheck={false}
           required
+          disabled={submitting}
+          error={email.error}
+          {...email.inputProps}
         />
-
-        <label className="label" htmlFor="password">
-          Password
-        </label>
-        <input
+        <PasswordField
           id="password"
-          className="field"
-          type="password"
+          label="Password"
           autoComplete="current-password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          disabled={submitting}
           required
+          disabled={submitting}
+          error={password.error}
+          {...password.inputProps}
         />
 
-        {errorMessage && <div className="error-banner" role="alert">{errorMessage}</div>}
+        {/* Notice is role="alert": announced once, when it appears. */}
+        {errorMessage && (
+          <div className={styles.notice}>
+            <Notice tone="error" title="You're not logged in yet">
+              {errorMessage}
+            </Notice>
+          </div>
+        )}
 
-        <div className="actions">
-          <button type="submit" className="button" disabled={submitting || !email.trim() || !password}>
-            {submitting && <span className="spinner" aria-hidden="true" />}
-            {submitting ? "Signing in…" : "Log in"}
-          </button>
+        <div className={styles.actions}>
+          <Button type="submit" block loading={submitting}>
+            {submitting ? "Logging in…" : "Log in"}
+          </Button>
         </div>
       </form>
 
-      <p className="progress-label">
-        Don&apos;t have an account? <Link href="/signup">Sign up</Link>
+      <p className={styles.switch}>
+        New here? <Link href={withNext("/signup", rawNext)}>Create an account</Link>
       </p>
-    </main>
+    </>
   );
 }

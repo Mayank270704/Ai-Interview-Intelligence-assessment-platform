@@ -1,0 +1,270 @@
+/* Resume upload: drop zone, upload status, and the extracted profile. */
+
+/* --- Drop zone ------------------------------------------------------------ */
+
+.dropzone {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-7) var(--space-5);
+  border: 1.5px dashed var(--rule-strong);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color var(--dur-feedback) var(--ease-out), background-color var(--dur-feedback) var(--ease-out);
+}
+.dropzone:hover { border-color: var(--slate); }
+.dropzone:has(input:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+.dropzone[data-dragging] {
+  border-style: solid;
+  border-color: var(--cobalt);
+  background: var(--cobalt-tint);
+}
+.dropzone[data-disabled] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.dropzoneIcon { color: var(--slate); }
+.dropzone[data-dragging] .dropzoneIcon { color: var(--cobalt); }
+
+.dropzoneTitle {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  font-stretch: var(--stretch-heading);
+}
+.dropzoneBrowse {
+  color: var(--cobalt);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.dropzoneHint {
+  max-width: 44ch;
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+
+/* --- Upload status (a file row) ------------------------------------------ */
+
+.fileRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+.fileIcon { color: var(--slate); }
+.fileName {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.fileMeta {
+  color: var(--slate);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.fileRow[data-state="done"] .fileIcon { color: var(--verified); }
+
+/* Indeterminate: the request can't report byte progress, so the bar says
+   "working", never a made-up percentage. */
+.working {
+  grid-column: 1 / -1;
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-round);
+  background: var(--cobalt-track);
+}
+.working::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  border-radius: inherit;
+  background: var(--cobalt);
+  animation: working 1.4s var(--ease-out) infinite;
+}
+@keyframes working {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(290%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .working::after { width: 100%; opacity: 0.5; animation: none; }
+}
+
+/* --- Profile ------------------------------------------------------------- */
+
+.profile {
+  display: grid;
+  gap: var(--space-7);
+}
+
+.identity {
+  display: grid;
+  gap: var(--space-4);
+  padding-bottom: var(--space-6);
+  border-bottom: 1px solid var(--rule);
+}
+.name {
+  font-size: var(--text-xl);
+}
+.name:focus { outline: none; }
+
+.contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
+}
+.contact div { display: grid; gap: 0.125rem; }
+.contact dt {
+  color: var(--slate);
+  font-size: var(--text-xs);
+}
+.contact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.summary {
+  max-width: var(--measure);
+  color: var(--ink);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 20rem);
+  gap: var(--space-8);
+  align-items: start;
+}
+.main,
+.side {
+  display: grid;
+  gap: var(--space-7);
+  min-width: 0;
+}
+
+.section {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+.sectionTitle { font-size: var(--text-lg); }
+.count {
+  color: var(--slate);
+  font-weight: 500;
+}
+.sectionIntro {
+  margin-top: calc(-1 * var(--space-2));
+  color: var(--slate);
+  font-size: var(--text-sm);
+  max-width: var(--measure);
+}
+.empty {
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+
+/* Claims: the claim, then the highlighted source it came from. */
+.claims {
+  display: grid;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.claim {
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid var(--rule);
+}
+.claim:last-child { border-bottom: 0; padding-bottom: 0; }
+.claimHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+.claimText {
+  flex: 1 1 24rem;
+  font-weight: 600;
+  max-width: var(--measure);
+}
+
+/* Experience, projects, education. */
+.entries {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.entry {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--rule);
+}
+.entry:first-child { border-top: 0; padding-top: 0; }
+.entry h4 { font-size: var(--text-md); }
+.entryHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+}
+.org { color: var(--ink); }
+.meta {
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+.entryBody {
+  max-width: var(--measure);
+  color: var(--slate);
+  white-space: pre-line;
+}
+
+.proficiency {
+  margin-left: var(--space-2);
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--rule);
+  color: var(--slate);
+}
+
+.techGroups {
+  display: grid;
+  gap: var(--space-4);
+}
+.groupTitle {
+  margin-bottom: var(--space-2);
+  color: var(--slate);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+/* Tablet and below: one column, in source order. Claims stay first: they are
+   what the interview is built from, and a long skill list shouldn't bury them. */
+@media (max-width: 960px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-7);
+  }
+}
+
+@media (max-width: 560px) {
+  .dropzone { padding: var(--space-6) var(--space-4); }
+  .fileRow { grid-template-columns: auto minmax(0, 1fr); }
+  .fileRow > :nth-child(3) { grid-column: 1 / -1; }
+}

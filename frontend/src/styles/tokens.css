@@ -1,0 +1,137 @@
+/* ---------------------------------------------------------------------------
+   Design tokens: "The Marked Transcript".
+
+   The product is an assessor, so the palette is the assessor's desk: blue ink
+   for action and authority, a highlighter reserved for quoted evidence, and
+   three status inks that never appear without an icon and a word.
+
+   Contrast (measured, WCAG 2.x):
+     ink on paper 14.4  ·  slate on paper 5.5  ·  cobalt on surface 7.6
+     white on cobalt 7.6  ·  ink on highlight 11.0  (slate on highlight 4.2: never)
+     verified 5.8 · unclear 5.9 · unsupported 6.5 on surface
+     control border on surface 3.1 (non-text minimum 3:1)
+   Red and amber collapse under deuteranopia, which is why StatusTag requires
+   a label and gives each status its own icon shape.
+   --------------------------------------------------------------------------- */
+
+:root {
+  color-scheme: light;
+
+  /* Palette */
+  --ink: #1b2436;
+  --slate: #5a6478;
+  --paper: #f5f6f8;
+  --surface: #ffffff;
+  --rule: #dce0e7;
+  --rule-strong: #8a93a6;
+  --wash: #edeff3;
+
+  --cobalt: #2446c7;
+  --cobalt-deep: #1a3399;
+  --cobalt-tint: #e8ecfa;
+  --cobalt-track: #d5dcf5;
+
+  --highlight: #f7d774;
+  --highlight-soft: #fcefc4;
+
+  --verified: #17734f;
+  --verified-tint: #e6f2ec;
+  --unclear: #8a5a00;
+  --unclear-tint: #fbf0d9;
+  --unsupported: #b3261e;
+  --unsupported-tint: #fbe9e7;
+  --unsupported-line: #efc3be;
+
+  /* Recording is a live state, not a verdict; it shares the red ink only. */
+  --recording: var(--unsupported);
+
+  /* Type */
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: var(--font-newsreader), ui-serif, Georgia, "Times New Roman", serif;
+
+  --text-xs: 0.8125rem;  /* 13 */
+  --text-sm: 0.875rem;   /* 14 */
+  --text-md: 1rem;       /* 16 */
+  --text-lg: 1.25rem;    /* 20 */
+  --text-xl: 1.5625rem;  /* 25 */
+  --text-2xl: 2rem;      /* 32 */
+  --text-3xl: 2.5rem;    /* 40 */
+  --text-figure: 3.5rem; /* 56: the one number a report leads with */
+
+  --leading-tight: 1.15;
+  --leading-snug: 1.35;
+  --leading-body: 1.55;
+  --leading-serif: 1.62;
+
+  /* Headings run slightly narrow: precise, not shouty. */
+  --stretch-heading: 92%;
+  --measure: 68ch;
+
+  /* Spacing: 4px base */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+  --space-9: 6rem;
+
+  /* Shape: radius follows hierarchy, not one value everywhere. */
+  --radius-control: 4px;
+  --radius-panel: 8px;
+  --radius-round: 999px;
+
+  /* Depth: borders carry structure; the shadow is for overlays only. */
+  --shadow-overlay: 0 1px 2px rgb(27 36 54 / 0.06), 0 18px 44px -14px rgb(27 36 54 / 0.28);
+  --scrim: rgb(27 36 54 / 0.48);
+
+  /* Motion */
+  --dur-feedback: 120ms;
+  --dur-state: 200ms;
+  --dur-enter: 320ms;
+  --dur-fill: 720ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Layers */
+  --z-header: 20;
+  --z-overlay: 100;
+
+  /* Containers */
+  --container-read: 42.5rem;  /* 680 */
+  --container-app: 70rem;     /* 1120 */
+  --gutter: clamp(1.25rem, 4vw, 2rem);
+
+  /* Focus: 2px ring, offset, 7.6:1 against surface. */
+  --focus-ring: 2px solid var(--cobalt);
+
+  /* ------------------------------------------------------------------------
+     Legacy aliases. The avatar and the not-yet-migrated pages read these; each
+     now resolves to the new palette. Remove once every page has migrated.
+     ------------------------------------------------------------------------ */
+  --color-primary: var(--cobalt);
+  --color-primary-dark: var(--cobalt-deep);
+  --color-primary-light: var(--cobalt-tint);
+  --color-bg: var(--paper);
+  --color-surface: var(--surface);
+  --color-text: var(--ink);
+  --color-text-muted: var(--slate);
+  --color-text-faint: var(--slate);
+  --color-border: var(--rule);
+  --color-border-strong: var(--rule-strong);
+  --color-success-bg: var(--verified-tint);
+  --color-success-text: var(--verified);
+  --color-warning-bg: var(--unclear-tint);
+  --color-warning-text: var(--unclear);
+  --color-danger-bg: var(--unsupported-tint);
+  --color-danger-text: var(--unsupported);
+  --color-danger-border: var(--unsupported-line);
+  --color-neutral-bg: var(--wash);
+  --color-neutral-text: var(--slate);
+  --radius-sm: var(--radius-control);
+  --radius-md: var(--radius-panel);
+  --radius-lg: var(--radius-panel);
+  --radius-full: var(--radius-round);
+}
