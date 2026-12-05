@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 import { DimensionBars, Icon, ScoreScale } from "@/components/ui";
 import type { FinalAssessment } from "@/services/api/types";
 import {
@@ -33,6 +35,32 @@ export function AssessmentReport({
   const averaged = averagedDimensionCount(assessment);
   const generatedOn = formatDate(assessment.created_at);
   const unevaluated = Math.max(0, answeredCount - assessment.turns_assessed);
+
+  // The methodology is folded on screen but always part of a printed report:
+  // open it for printing, then put it back as the reader left it.
+  const methodRef = useRef<HTMLDetailsElement | null>(null);
+  useEffect(() => {
+    // null when not printing; a second beforeprint keeps the first saved state.
+    let wasOpen: boolean | null = null;
+    const open = () => {
+      if (methodRef.current) {
+        wasOpen ??= methodRef.current.open;
+        methodRef.current.open = true;
+      }
+    };
+    const restore = () => {
+      if (methodRef.current && wasOpen !== null) {
+        methodRef.current.open = wasOpen;
+      }
+      wasOpen = null;
+    };
+    window.addEventListener("beforeprint", open);
+    window.addEventListener("afterprint", restore);
+    return () => {
+      window.removeEventListener("beforeprint", open);
+      window.removeEventListener("afterprint", restore);
+    };
+  }, []);
 
   return (
     <div className={styles.report}>
@@ -80,7 +108,7 @@ export function AssessmentReport({
         </dl>
       </section>
 
-      <details className={styles.method}>
+      <details className={styles.method} ref={methodRef}>
         <summary>How these scores are calculated</summary>
         <ol>
           <li>
@@ -89,12 +117,14 @@ export function AssessmentReport({
           </li>
           <li>
             Fixed rules turn each label into points. For technical correctness:{" "}
-            {EXAMPLE_LABEL_POINTS.map(([label, points]) => `${label} ${points}`).join(", ")}.
+            {EXAMPLE_LABEL_POINTS.map(([label, points]) => `${label} ${points}`).join(", ")}. An answer whose
+            correctness couldn&apos;t be judged counts as partial.
           </li>
           <li>
-            Each answer counts in proportion to how confident its evaluation was: weight{" "}
-            {CONFIDENCE_WEIGHTS.map(([level, weight]) => `${weight} for ${level}`).join(", ")} confidence. Each
-            dimension score is that weighted average across your evaluated answers.
+            Each answer counts in proportion to its evidence weight, which a fixed rule sets from how much
+            evidence the analysis cited: weight{" "}
+            {CONFIDENCE_WEIGHTS.map(([level, weight]) => `${weight} for ${level}`).join(", ")}. Each dimension
+            score is that weighted average across your evaluated answers.
           </li>
           <li>
             Resume claim accuracy is scored from the AI interviewer&apos;s judgement of each resume claim it
