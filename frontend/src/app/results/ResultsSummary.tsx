@@ -1,27 +1,396 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { interviewFlowSteps } from "@/components/flow/interviewFlow";
+import {
+  Button,
+  ButtonLink,
+  ConfirmDialog,
+  EmptyState,
+  FlowSteps,
+  Notice,
+  Skeleton,
+  StatusTag,
+} from "@/components/ui";
 import { ApiError } from "@/services/api/client";
 import type { FinalAssessment, InterviewStateResponse } from "@/services/api/types";
+import { completeInterview, createAssessment, getAssessment, getInterview } from "@/services/interview";
 import {
-  completeInterview,
-  createAssessment,
-  getAssessment,
-  getInterview,
-} from "@/services/interview";
+  type GenerateAdvice,
+  assessmentLoadOutcome,
+  formatDate,
+  generateErrorAdvice,
+  loadErrorMessage,
+  plural,
+} from "@/services/interview/results";
 
-type Status = "loading" | "ready" | "error" | "not_found";
-type AssessmentStatus = "idle" | "generating" | "ready" | "error";
+import { AssessmentReport } from "./AssessmentReport";
+import { InterviewRecord } from "./InterviewRecord";
+import { InterviewTranscript } from "./InterviewTranscript";
+import styles from "./results.module.css";
 
-function ScoreItem({ label, value }: { label: string; value: number }) {
+type LoadState =
+  | { kind: "loading" }
+  | { kind: "not_found" }
+  | { kind: "error"; message: string }
+  | { kind: "ready"; interview: InterviewStateResponse };
+
+type AssessmentState =
+  | { kind: "checking" }
+  | { kind: "none" }
+  | { kind: "failed"; message: string }
+  | { kind: "ready"; assessment: FinalAssessment };
+
+function Results({ interviewId }: { interviewId: string }) {
+  const [load, setLoad] = useState<LoadState>({ kind: "loading" });
+  const [assessmentState, setAssessmentState] = useState<AssessmentState>({ kind: "checking" });
+  const [generating, setGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<GenerateAdvice | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+
+  // Synchronous lock: a second click in the same tick still sees `generating`
+  // as false, and two concurrent requests would race the backend's
+  // one-assessment-per-interview constraint.
+  const generateLock = useRef(false);
+  const assessmentHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const focusAssessment = useRef(false);
+  // Ignores responses from a load that a newer load has superseded.
+  const loadToken = useRef(0);
+
+  const loadAssessment = useCallback(async () => {
+    const token = loadToken.current;
+    setAssessmentState({ kind: "checking" });
+    try {
+      const assessment = await getAssessment(interviewId);
+      if (token === loadToken.current) {
+        setAssessmentState({ kind: "ready", assessment });
+      }
+    } catch (error) {
+      if (token !== loadToken.current) {
+        return;
+      }
+      setAssessmentState(
+        assessmentLoadOutcome(error) === "none"
+          ? { kind: "none" }
+          : { kind: "failed", message: loadErrorMessage(error, "assessment") }
+      );
+    }
+  }, [interviewId]);
+
+  const loadAll = useCallback(async () => {
+    const token = ++loadToken.current;
+    // A reload starts from fresh data, so an earlier generation error no longer applies.
+    setGenerateError(null);
+    setLoad({ kind: "loading" });
+    try {
+      const interview = await getInterview(interviewId);
+      if (token !== loadToken.current) {
+        return;
+      }
+      setLoad({ kind: "ready", interview });
+      await loadAssessment();
+    } catch (error) {
+      if (token !== loadToken.current) {
+        return;
+      }
+      const notFound = error instanceof ApiError && error.status === 404;
+      setLoad(
+        notFound
+          ? { kind: "not_found" }
+          : { kind: "error", message: loadErrorMessage(error, "report") }
+      );
+    }
+  }, [interviewId, loadAssessment]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  // After an assessment the candidate asked for appears, take focus to it.
+  useEffect(() => {
+    if (assessmentState.kind === "ready" && focusAssessment.current) {
+      focusAssessment.current = false;
+      assessmentHeadingRef.current?.focus();
+    }
+  }, [assessmentState.kind]);
+
+  const interview = load.kind === "ready" ? load.interview : null;
+  const completed = interview?.status === "completed";
+
+  /** Same calls as before, in the same order: complete (409 tolerated), then assess. */
+  const generate = async () => {
+    if (!interview || generateLock.current) {
+      return;
+    }
+    generateLock.current = true;
+    setGenerating(true);
+    setGenerateError(null);
+    setAnnouncement("Generating your assessment. This can take a moment.");
+    try {
+      if (interview.status !== "completed") {
+        try {
+          const updated = await completeInterview(interviewId);
+          setLoad({ kind: "ready", interview: updated });
+        } catch (error) {
+          // Already completed (for example in another tab): carry on, as before.
+          if (!(error instanceof ApiError && error.status === 409)) {
+            throw error;
+          }
+        }
+      }
+      const assessment = await createAssessment(interviewId);
+      focusAssessment.current = true;
+      setAssessmentState({ kind: "ready", assessment });
+      setAnnouncement("Your assessment is ready.");
+      if (interview.status !== "completed") {
+        // Show the interview's real state now, rather than assuming it.
+        getInterview(interviewId)
+          .then((fresh) => setLoad({ kind: "ready", interview: fresh }))
+          .catch(() => undefined);
+      }
+    } catch (error) {
+      setGenerateError(generateErrorAdvice(error));
+      setAnnouncement("");
+    } finally {
+      generateLock.current = false;
+      setGenerating(false);
+    }
+  };
+
+  /** Never ends an interview without asking: an in-progress one needs confirmation first. */
+  const requestGenerate = () => {
+    if (!interview || generating || generateLock.current) {
+      return;
+    }
+    if (interview.status !== "completed") {
+      setConfirmOpen(true);
+      return;
+    }
+    void generate();
+  };
+
+  /* --- Whole-page states ------------------------------------------------- */
+
+  if (load.kind === "loading") {
+    return (
+      <div className={styles.loading} aria-busy="true">
+        <p className="visually-hidden" role="status">
+          Loading your interview report…
+        </p>
+        <Skeleton width="30%" />
+        <Skeleton variant="title" />
+        <Skeleton variant="block" />
+        <Skeleton variant="block" />
+      </div>
+    );
+  }
+
+  if (load.kind === "not_found") {
+    return (
+      <EmptyState
+        icon="document"
+        title="Interview not found"
+        headingLevel={1}
+        actions={
+          <>
+            <ButtonLink href="/dashboard">Go to your dashboard</ButtonLink>
+            <ButtonLink href="/resume/upload" variant="secondary">
+              Start a new interview
+            </ButtonLink>
+          </>
+        }
+      >
+        This interview doesn&apos;t exist or isn&apos;t in your account. Check the link, or start a new one.
+      </EmptyState>
+    );
+  }
+
+  if (load.kind === "error" || !interview) {
+    return (
+      <div className={styles.loadError}>
+        <h1>Interview report</h1>
+        <Notice
+          tone="error"
+          title="The report couldn't be loaded"
+          actions={
+            <Button size="sm" icon="refresh" onClick={() => void loadAll()}>
+              Try again
+            </Button>
+          }
+        >
+          {load.kind === "error" ? load.message : "Something went wrong."}
+        </Notice>
+      </div>
+    );
+  }
+
+  /* --- Report -------------------------------------------------------------- */
+
+  const answeredTurns = interview.turns.filter((turn) => turn.answer !== null);
+  const startedOn = formatDate(interview.turns[0]?.created_at);
+
   return (
-    <div className="score-item">
-      <div className="score-item-label">{label}</div>
-      <div className="score-item-value">{value}</div>
-    </div>
+    <>
+      <p className="visually-hidden" role="status" aria-atomic="true">
+        {announcement}
+      </p>
+
+      <FlowSteps
+        steps={interviewFlowSteps({ resumeId: interview.resume_id }).map((step) =>
+          // An interview still in progress isn't a finished step yet.
+          step.key === "interview" && !completed ? { ...step, complete: false } : step
+        )}
+        current="report"
+      />
+
+      <header className={styles.head}>
+        <h1>Interview report</h1>
+        <p className={styles.objective}>{interview.objective}</p>
+        <ul className={styles.meta} aria-label="Interview details">
+          <li>
+            {completed ? (
+              <StatusTag tone="supported">Completed</StatusTag>
+            ) : (
+              <StatusTag tone="info">In progress</StatusTag>
+            )}
+          </li>
+          <li>{plural(answeredTurns.length, "question answered", "questions answered")}</li>
+          {startedOn && <li>Started {startedOn}</li>}
+        </ul>
+      </header>
+
+      {!completed && (
+        <Notice tone="info" title="This interview is still in progress">
+          You can return to it with your browser&apos;s Back button. Generating the assessment ends the
+          interview, and you&apos;ll be asked to confirm first.
+        </Notice>
+      )}
+
+      <section className={styles.block} aria-labelledby="assessment-heading">
+        {assessmentState.kind === "ready" ? (
+          <AssessmentReport
+            assessment={assessmentState.assessment}
+            answeredCount={answeredTurns.length}
+            headingRef={assessmentHeadingRef}
+          />
+        ) : (
+          <>
+            <h2 id="assessment-heading" className={styles.sectionTitle}>
+              Assessment
+            </h2>
+
+            {assessmentState.kind === "checking" && (
+              <div className={styles.loading} aria-hidden="true">
+                <Skeleton variant="title" />
+                <Skeleton variant="block" />
+              </div>
+            )}
+
+            {assessmentState.kind === "failed" && (
+              <Notice
+                tone="error"
+                title="Your assessment couldn't be loaded"
+                actions={
+                  <Button size="sm" icon="refresh" onClick={() => void loadAssessment()}>
+                    Try again
+                  </Button>
+                }
+              >
+                {assessmentState.message}
+              </Notice>
+            )}
+
+            {assessmentState.kind === "none" && (
+              <div className={styles.generate}>
+                <p className={styles.prose}>
+                  The assessment scores your answers on technical knowledge, depth, problem solving and
+                  communication, and on any resume claims the interviewer checked. It also writes up your
+                  strengths and areas to improve.
+                </p>
+
+                {answeredTurns.length === 0 ? (
+                  <p className={styles.quiet}>Answer at least one question before an assessment can be generated.</p>
+                ) : (
+                  <>
+                    {generateError && (
+                      <Notice
+                        tone="error"
+                        title={generateError.title}
+                        actions={
+                          generateError.retryable ? undefined : (
+                            <Button size="sm" variant="secondary" icon="refresh" onClick={() => void loadAll()}>
+                              Reload the report
+                            </Button>
+                          )
+                        }
+                      >
+                        {generateError.message}
+                      </Notice>
+                    )}
+                    <div className={styles.generateActions}>
+                      <Button
+                        onClick={requestGenerate}
+                        loading={generating}
+                        disabled={generateError !== null && !generateError.retryable}
+                      >
+                        {generating
+                          ? "Generating assessment…"
+                          : generateError?.retryable
+                            ? "Try again"
+                            : "Generate assessment"}
+                      </Button>
+                      <p className={styles.quiet} aria-live="off">
+                        {generating ? "This can take a moment." : completed ? "" : "This ends the interview."}
+                      </p>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      <InterviewRecord knowledge={interview.knowledge_state} />
+
+      <InterviewTranscript turns={interview.turns} />
+
+      <nav className={styles.next} aria-labelledby="next-heading">
+        <h2 id="next-heading" className={styles.sectionTitle}>
+          What next
+        </h2>
+        {!completed && (
+          <p className={styles.quiet}>
+            To keep answering, go back to the interview with your browser&apos;s Back button.
+          </p>
+        )}
+        <div className={styles.nextActions}>
+          <ButtonLink href="/resume/upload">Start a new interview</ButtonLink>
+          <ButtonLink href="/dashboard" variant="secondary">
+            Go to your dashboard
+          </ButtonLink>
+        </div>
+      </nav>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="End the interview and generate your assessment?"
+        tone="danger"
+        confirmLabel="End and generate"
+        cancelLabel="Not yet"
+        onConfirm={() => {
+          setConfirmOpen(false);
+          void generate();
+        }}
+        onCancel={() => setConfirmOpen(false)}
+      >
+        This interview is still in progress. Generating the assessment ends it, and no more answers can be
+        added. Your {plural(answeredTurns.length, "answer", "answers")} so far will be assessed.
+      </ConfirmDialog>
+    </>
   );
 }
 
@@ -29,246 +398,20 @@ export default function ResultsSummary() {
   const searchParams = useSearchParams();
   const interviewId = searchParams.get("interviewId");
 
-  const [status, setStatus] = useState<Status>("loading");
-  const [interview, setInterview] = useState<InterviewStateResponse | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [assessment, setAssessment] = useState<FinalAssessment | null>(null);
-  const [assessmentStatus, setAssessmentStatus] = useState<AssessmentStatus>("idle");
-  const [assessmentError, setAssessmentError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!interviewId) {
-      return;
-    }
-    let cancelled = false;
-    getInterview(interviewId)
-      .then((data) => {
-        if (!cancelled) {
-          setInterview(data);
-          setStatus("ready");
-        }
-        // Show an assessment that was already generated for this interview.
-        return getAssessment(interviewId)
-          .then((existing) => {
-            if (!cancelled) {
-              setAssessment(existing);
-              setAssessmentStatus("ready");
-            }
-          })
-          .catch(() => {
-            // No assessment yet; the page offers to generate one.
-          });
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          const isNotFound = error instanceof ApiError && error.status === 404;
-          setStatus(isNotFound ? "not_found" : "error");
-          setErrorMessage(error instanceof Error ? error.message : "Something went wrong.");
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [interviewId]);
-
-  if (!interviewId) {
-    return (
-      <main className="narrow">
-        <h1>Interview complete</h1>
-        <div className="error-banner" role="alert">No interview was specified.</div>
-      </main>
-    );
-  }
-
-  if (status === "loading") {
-    return (
-      <main className="narrow">
-        <h1>Interview complete</h1>
-        <p className="progress-label">
-          <span className="spinner" aria-hidden="true" />
-          Loading your results…
-        </p>
-      </main>
-    );
-  }
-
-  if (status === "not_found") {
-    return (
-      <main className="narrow">
-        <h1>Interview not found</h1>
-        <div className="error-banner" role="alert">This interview could not be found.</div>
-      </main>
-    );
-  }
-
-  if (status === "error" || !interview) {
-    return (
-      <main className="narrow">
-        <h1>Interview complete</h1>
-        <div className="error-banner" role="alert">{errorMessage ?? "Something went wrong."}</div>
-      </main>
-    );
-  }
-
-  const answeredTurns = interview.turns.filter((turn) => turn.answer !== null);
-
-  const handleGenerateAssessment = async () => {
-    if (assessmentStatus === "generating") {
-      return;
-    }
-    setAssessmentStatus("generating");
-    setAssessmentError(null);
-    try {
-      // The interview must be completed before it can be assessed; completing an
-      // already-completed interview is a no-op we can safely ignore.
-      try {
-        await completeInterview(interviewId);
-      } catch (error) {
-        if (!(error instanceof ApiError && error.status === 409)) {
-          throw error;
-        }
-      }
-      const result = await createAssessment(interviewId);
-      setAssessment(result);
-      setAssessmentStatus("ready");
-    } catch (error) {
-      setAssessmentError(error instanceof Error ? error.message : "Something went wrong.");
-      setAssessmentStatus("error");
-    }
-  };
-
   return (
-    <main className="narrow">
-      <div className="page-header">
-        <h1>Interview complete</h1>
-        <p>
-          You answered {answeredTurns.length} question{answeredTurns.length === 1 ? "" : "s"} on{" "}
-          <strong>{interview.objective}</strong>.
-        </p>
-      </div>
-
-      {!assessment && (
-        <div className="card">
-          <h2>Final assessment</h2>
-          <p>
-            Generate an evidence-based score across technical knowledge, depth, problem solving, and
-            communication, aggregated from your answers.
-          </p>
-          {assessmentStatus === "error" && assessmentError && (
-            <div className="error-banner" role="alert">{assessmentError}</div>
-          )}
-          <div className="actions">
-            <button
-              type="button"
-              className="button"
-              onClick={handleGenerateAssessment}
-              disabled={assessmentStatus === "generating" || answeredTurns.length === 0}
-            >
-              {assessmentStatus === "generating" && <span className="spinner" aria-hidden="true" />}
-              {assessmentStatus === "generating" ? "Generating…" : "Generate assessment"}
-            </button>
-          </div>
-          {answeredTurns.length === 0 && (
-            <p className="progress-label">Answer at least one question to generate an assessment.</p>
-          )}
-        </div>
+    <main className={styles.page}>
+      {interviewId ? (
+        <Results key={interviewId} interviewId={interviewId} />
+      ) : (
+        <EmptyState
+          icon="document"
+          title="No interview selected"
+          headingLevel={1}
+          actions={<ButtonLink href="/dashboard">Go to your dashboard</ButtonLink>}
+        >
+          Open a report from the end of an interview, or start a new interview from your resume.
+        </EmptyState>
       )}
-
-      {assessment && (
-        <div className="card">
-          <h2>Final assessment</h2>
-          <div className="score-hero">
-            <span className="score-value">{assessment.overall_score}</span>
-            <span className="score-max">/ 100 overall</span>
-          </div>
-          <p>{assessment.summary}</p>
-
-          <div className="score-grid">
-            <ScoreItem label="Technical knowledge" value={assessment.technical_knowledge} />
-            <ScoreItem label="Knowledge depth" value={assessment.knowledge_depth} />
-            <ScoreItem label="Problem solving" value={assessment.problem_solving} />
-            <ScoreItem label="Communication" value={assessment.communication} />
-            {assessment.resume_claim_accuracy !== null && (
-              <ScoreItem label="Resume claim accuracy" value={assessment.resume_claim_accuracy} />
-            )}
-          </div>
-
-          {assessment.strengths.length > 0 && (
-            <>
-              <h3>Strengths</h3>
-              <ul>
-                {assessment.strengths.map((strength) => (
-                  <li key={strength}>{strength}</li>
-                ))}
-              </ul>
-            </>
-          )}
-
-          {assessment.weaknesses.length > 0 && (
-            <>
-              <h3>Areas to improve</h3>
-              <ul>
-                {assessment.weaknesses.map((weakness) => (
-                  <li key={weakness}>{weakness}</li>
-                ))}
-              </ul>
-            </>
-          )}
-
-          <p className="progress-label">
-            Based on {assessment.turns_assessed} answered question
-            {assessment.turns_assessed === 1 ? "" : "s"}.
-          </p>
-        </div>
-      )}
-
-      {interview.knowledge_state.summary && (
-        <div className="card">
-          <h2>Summary</h2>
-          <p>{interview.knowledge_state.summary}</p>
-        </div>
-      )}
-
-      {interview.knowledge_state.concept_states.length > 0 && (
-        <div className="card">
-          <h2>Concepts covered</h2>
-          {interview.knowledge_state.concept_states.map((concept) => (
-            <p key={concept.concept}>
-              {concept.concept}{" "}
-              <span className={`badge confidence-${concept.confidence}`}>{concept.confidence} confidence</span>
-            </p>
-          ))}
-        </div>
-      )}
-
-      {interview.knowledge_state.claim_verifications.length > 0 && (
-        <div className="card">
-          <h2>Resume claims investigated</h2>
-          {interview.knowledge_state.claim_verifications.map((claim) => (
-            <p key={claim.claim_id ?? claim.claim_text}>
-              {claim.claim_text} <span className={`badge status-${claim.status}`}>{claim.status}</span>
-            </p>
-          ))}
-        </div>
-      )}
-
-      {answeredTurns.length > 0 && (
-        <div className="card">
-          <h2>Transcript</h2>
-          {answeredTurns.map((turn) => (
-            <div className="transcript-turn" key={turn.id}>
-              <p className="question">Q{turn.turn_number}: {turn.question.question}</p>
-              <p className="answer">{turn.answer}</p>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="actions">
-        <Link href="/resume/upload" className="button">
-          Start a new interview
-        </Link>
-      </div>
     </main>
   );
 }

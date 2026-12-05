@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  CLAIM_NOT_ASSESSED,
+  CONFIDENCE_WEIGHTS,
+  DIMENSIONS,
+  EXAMPLE_LABEL_POINTS,
+  assessmentLoadOutcome,
+  averagedDimensionCount,
+  conceptJudgement,
+  confidenceLabel,
+  dimensionResults,
+  formatDate,
+  generateErrorAdvice,
+  loadErrorMessage,
+  plural,
+} from "./results.ts";
+
+const apiError = (status: number, message = "client message") => Object.assign(new Error(message), { status });
+
+const assessment = (claim: number | null) => ({
+  interview_id: "i1",
+  overall_score: 70,
+  technical_knowledge: 80,
+  knowledge_depth: 60,
+  problem_solving: 70,
+  communication: 75,
+  resume_claim_accuracy: claim,
+  strengths: [],
+  weaknesses: [],
+  summary: "",
+  turns_assessed: 3,
+  created_at: null,
+});
+
+test("dimensions follow the scorer's fixed order and read values as returned", () => {
+  assert.deepEqual(DIMENSIONS.map((d) => d.key), [
+    "technical_knowledge",
+    "knowledge_depth",
+    "problem_solving",
+    "communication",
+    "resume_claim_accuracy",
+  ]);
+  assert.deepEqual(dimensionResults(assessment(55)).map((r) => r.value), [80, 60, 70, 75, 55]);
+});
+
+test("claim accuracy null stays null: not assessed, never scored as zero", () => {
+  const claim = dimensionResults(assessment(null)).find((r) => r.dimension.key === "resume_claim_accuracy");
+  assert.equal(claim?.value, null);
+  assert.match(CLAIM_NOT_ASSESSED, /^Not assessed/);
+});
+
+test("the overall score averages four dimensions, or five when claims were assessed", () => {
+  assert.equal(averagedDimensionCount(assessment(null)), 4);
+  assert.equal(averagedDimensionCount(assessment(0)), 5);
+});
+
+test("communication is described as completeness and relevance, not fluency", () => {
+  const communication = DIMENSIONS.find((d) => d.key === "communication")!;
+  assert.match(communication.measures, /complete/);
+  assert.match(communication.measures, /relevant/);
+  assert.match(communication.measures, /doesn't measure speaking fluency/);
+});
+
+test("methodology numbers match the backend scorer's tables", () => {
+  assert.deepEqual(CONFIDENCE_WEIGHTS, [["high", 1], ["medium", 0.7], ["low", 0.4]]);
+  assert.deepEqual(EXAMPLE_LABEL_POINTS, [["strong", 100], ["moderate", 65], ["partial", 40], ["weak", 15]]);
+});
+
+test("concept judgements come only from the recorded flags, incorrect first", () => {
+  const c = (flags: Partial<{ demonstrated: boolean; missing: boolean; incorrect: boolean }>) => ({
+    concept: "x",
+    confidence: "medium" as const,
+    demonstrated: false,
+    missing: false,
+    incorrect: false,
+    ...flags,
+  });
+  assert.deepEqual(conceptJudgement(c({ incorrect: true, demonstrated: true })), { tone: "unsupported", label: "Explained incorrectly" });
+  assert.deepEqual(conceptJudgement(c({ demonstrated: true })), { tone: "supported", label: "Demonstrated" });
+  assert.deepEqual(conceptJudgement(c({ missing: true })), { tone: "uncertain", label: "Not demonstrated" });
+  assert.deepEqual(conceptJudgement(c({})), { tone: "neutral", label: "Discussed" });
+});
+
+test("confidence wording", () => {
+  assert.equal(confidenceLabel("high"), "High confidence");
+  assert.equal(confidenceLabel(" LOW "), "Low confidence");
+  assert.equal(confidenceLabel(""), "Confidence not recorded");
+});
+
+test("loading the assessment: only a 404 means 'not generated yet'", () => {
+  assert.equal(assessmentLoadOutcome(apiError(404)), "none");
+  for (const status of [0, 401, 403, 500, 502, 503]) {
+    assert.equal(assessmentLoadOutcome(apiError(status)), "failed", String(status));
+  }
+  assert.equal(assessmentLoadOutcome(new Error("x")), "failed");
+});
+
+test("load failures get record-appropriate wording, never 'the AI service'", () => {
+  assert.doesNotMatch(loadErrorMessage(apiError(502, "The AI service didn't respond in time."), "report"), /AI service/);
+  assert.match(loadErrorMessage(apiError(502), "assessment"), /saved assessment couldn't be loaded/);
+  assert.equal(loadErrorMessage(apiError(0, "Unable to reach the server."), "report"), "Unable to reach the server.");
+  assert.match(loadErrorMessage(apiError(403), "report"), /isn't in your account/);
+});
+
+test("generation errors: 422, 409 and 404 are not retryable; network and server errors are", () => {
+  assert.equal(generateErrorAdvice(apiError(422)).retryable, false);
+  assert.match(generateErrorAdvice(apiError(422)).message, /at least one evaluated answer/);
+  assert.equal(generateErrorAdvice(apiError(409)).retryable, false);
+  assert.equal(generateErrorAdvice(apiError(404)).retryable, false);
+  assert.equal(generateErrorAdvice(apiError(0)).retryable, true);
+  assert.equal(generateErrorAdvice(apiError(500, "Something went wrong on our end.")).retryable, true);
+  assert.match(generateErrorAdvice(apiError(502)).message, /not created twice/);
+});
+
+test("dates: readable, and missing or invalid timestamps give null", () => {
+  assert.equal(formatDate("2026-12-05T10:00:00Z"), "5 December 2026");
+  assert.equal(formatDate(null), null);
+  assert.equal(formatDate("not a date"), null);
+});
+
+test("plural", () => {
+  assert.equal(plural(1, "answer", "answers"), "1 answer");
+  assert.equal(plural(0, "answer", "answers"), "0 answers");
+  assert.equal(plural(3, "answer", "answers"), "3 answers");
+});
