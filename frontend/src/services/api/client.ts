@@ -112,7 +112,10 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
 
   if (!response.ok) {
     const detail = await readErrorDetail(response);
-    if (response.status === 401 && !isCredentialEndpoint(path)) {
+    // Only the token this request was sent with was rejected. If it has been
+    // replaced while the request was in flight (a sign-in, or an earlier 401
+    // that already cleared it), the current session is left alone.
+    if (response.status === 401 && !isCredentialEndpoint(path) && getAccessToken() === token) {
       setAccessToken(null);
       unauthorizedHandler?.();
     }

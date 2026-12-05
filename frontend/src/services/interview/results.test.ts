@@ -114,6 +114,27 @@ test("generation errors: 422, 409 and 404 are not retryable; network and server 
   assert.match(generateErrorAdvice(apiError(502)).message, /not created twice/);
 });
 
+test("a network failure names the step that failed: ending the interview or creating the assessment", () => {
+  const ending = generateErrorAdvice(apiError(0), "complete");
+  assert.equal(ending.retryable, true);
+  assert.equal(ending.title, "The connection dropped");
+  assert.match(ending.message, /couldn't confirm whether your interview was ended/);
+  assert.doesNotMatch(ending.message, /assessment was created/);
+
+  // The assessment step (and the default) keeps its existing wording.
+  const creating = generateErrorAdvice(apiError(0), "assess");
+  assert.deepEqual(creating, generateErrorAdvice(apiError(0)));
+  assert.equal(
+    creating.message,
+    "We couldn't confirm whether your assessment was created. Try again: if it already exists, it will simply be shown."
+  );
+
+  // Only the network case depends on the step; other errors read the same either way.
+  for (const status of [404, 409, 422, 500, 502]) {
+    assert.deepEqual(generateErrorAdvice(apiError(status), "complete"), generateErrorAdvice(apiError(status)), `status ${status}`);
+  }
+});
+
 test("dates: readable, and missing or invalid timestamps give null", () => {
   assert.equal(formatDate("2026-12-05T10:00:00Z"), "5 December 2026");
   assert.equal(formatDate(null), null);

@@ -167,8 +167,21 @@ export interface GenerateAdvice {
   retryable: boolean;
 }
 
-export function generateErrorAdvice(error: unknown): GenerateAdvice {
+/** Which request failed: ending the interview, or creating the assessment. */
+export type GenerateStage = "complete" | "assess";
+
+export function generateErrorAdvice(error: unknown, stage: GenerateStage = "assess"): GenerateAdvice {
   const status = statusOf(error);
+  if (status === 0 && stage === "complete") {
+    // The interview may or may not have ended; trying again is still safe,
+    // because an already-ended interview carries straight on to the assessment.
+    return {
+      title: "The connection dropped",
+      message:
+        "We couldn't confirm whether your interview was ended. Try again: if it has already ended, your assessment will still be generated.",
+      retryable: true,
+    };
+  }
   if (status === 422) {
     return {
       title: "There's nothing to assess yet",

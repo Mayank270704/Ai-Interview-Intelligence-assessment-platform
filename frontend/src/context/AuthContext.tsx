@@ -1,10 +1,11 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { getAccessToken, setAccessToken, setUnauthorizedHandler } from "@/services/api/client";
 import type { CurrentUser } from "@/services/api/types";
 import * as authService from "@/services/auth";
+import { type SessionCheck, startSessionCheck } from "@/services/auth/session";
 
 export type AuthStatus = "loading" | "authenticated" | "anonymous";
 
@@ -26,34 +27,46 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [user, setUser] = useState<CurrentUser | null>(null);
+  // The start-up check of a stored token, while it is still running or retrying.
+  const sessionCheck = useRef<SessionCheck | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-
     if (!getAccessToken()) {
       setStatus("anonymous");
       return;
     }
 
-    authService
-      .getCurrentUser()
-      .then((currentUser) => {
-        if (!cancelled) {
-          setUser(currentUser);
-          setStatus("authenticated");
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          // The stored token is expired or invalid; start clean.
-          setAccessToken(null);
-          setUser(null);
-          setStatus("anonymous");
-        }
-      });
+    // Only a 401 signs the user out. While the server can't give an answer
+    // (offline, 5xx, a cancelled request) the token is kept, the status stays
+    // "loading", and the check is retried -- the route guard keeps waiting
+    // rather than sending a still-signed-in user to the login page.
+    const check = startSessionCheck({
+      load: authService.getCurrentUser,
+      onAuthenticated: (currentUser) => {
+        setUser(currentUser);
+        setStatus("authenticated");
+      },
+      onInvalid: () => {
+        setAccessToken(null);
+        setUser(null);
+        setStatus("anonymous");
+      },
+      onUnavailable: (error, retryInMs) => {
+        const status = error && typeof error === "object" && "status" in error ? error.status : "unknown";
+        console.warn(
+          `Couldn't verify the session (status ${String(status)}); still signed in, retrying in ${retryInMs / 1000}s.`
+        );
+      },
+    });
+    sessionCheck.current = check;
+
+    const retryWhenOnline = () => check.retryNow();
+    window.addEventListener("online", retryWhenOnline);
 
     return () => {
-      cancelled = true;
+      window.removeEventListener("online", retryWhenOnline);
+      check.cancel();
+      sessionCheck.current = null;
     };
   }, []);
 
@@ -72,6 +85,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!result.session) {
       return { emailConfirmationRequired: true };
     }
+    // A start-up check still retrying must not act on the new session.
+    sessionCheck.current?.cancel();
     setAccessToken(result.session.access_token);
     setUser({ id: result.session.user_id, email: result.session.email });
     setStatus("authenticated");
@@ -80,6 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logIn = useCallback(async (email: string, password: string): Promise<void> => {
     const session = await authService.logIn(email, password);
+    sessionCheck.current?.cancel();
     setAccessToken(session.access_token);
     setUser({ id: session.user_id, email: session.email });
     setStatus("authenticated");
@@ -91,6 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Signing out locally must succeed even if the server call fails.
     }
+    sessionCheck.current?.cancel();
     setAccessToken(null);
     setUser(null);
     setStatus("anonymous");
