@@ -19,6 +19,7 @@ import type { FinalAssessment, InterviewStateResponse } from "@/services/api/typ
 import { completeInterview, createAssessment, getAssessment, getInterview } from "@/services/interview";
 import {
   type GenerateAdvice,
+  type GenerateStage,
   assessmentLoadOutcome,
   formatDate,
   generateErrorAdvice,
@@ -129,8 +130,10 @@ function Results({ interviewId }: { interviewId: string }) {
     setGenerating(true);
     setGenerateError(null);
     setAnnouncement("Generating your assessment. This can take a moment.");
+    let stage: GenerateStage = "assess";
     try {
       if (interview.status !== "completed") {
+        stage = "complete";
         try {
           const updated = await completeInterview(interviewId);
           setLoad({ kind: "ready", interview: updated });
@@ -141,6 +144,7 @@ function Results({ interviewId }: { interviewId: string }) {
           }
         }
       }
+      stage = "assess";
       const assessment = await createAssessment(interviewId);
       focusAssessment.current = true;
       setAssessmentState({ kind: "ready", assessment });
@@ -152,7 +156,7 @@ function Results({ interviewId }: { interviewId: string }) {
           .catch(() => undefined);
       }
     } catch (error) {
-      setGenerateError(generateErrorAdvice(error));
+      setGenerateError(generateErrorAdvice(error, stage));
       setAnnouncement("");
     } finally {
       generateLock.current = false;
