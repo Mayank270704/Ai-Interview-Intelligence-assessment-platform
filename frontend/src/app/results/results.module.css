@@ -20,6 +20,13 @@
   display: grid;
   gap: var(--space-2);
 }
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+}
 .objective {
   font-family: var(--font-serif);
   font-size: var(--text-xl);
@@ -206,15 +213,30 @@
   border-top: 1px solid var(--rule);
 }
 .turn:first-child { border-top: 0; padding-top: 0; }
+.turnHead {
+  display: grid;
+  gap: var(--space-2);
+}
+/* The per-question heading reads as a small label, as before it became a heading. */
 .turnMeta {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
   color: var(--slate);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-stretch: normal;
+  letter-spacing: 0;
+  line-height: var(--leading-body);
 }
 .turnTopic { font-weight: 400; }
+.transcriptIntro {
+  display: grid;
+  gap: var(--space-2);
+  max-width: var(--measure);
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+.transcriptIntro strong { color: var(--ink); font-weight: 600; }
 .turnQuestion {
   max-width: var(--measure);
   font-size: var(--text-lg);
@@ -237,6 +259,100 @@
   overflow-wrap: anywhere;
 }
 
+/* --- Per-answer feedback --------------------------------------------------- */
+
+.feedback {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+.feedbackTitle { font-size: var(--text-md); }
+.fallbackNote,
+.paraphraseNote {
+  max-width: var(--measure);
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+.paraphraseNote { font-size: var(--text-xs); }
+
+.judgements {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-3) var(--space-5);
+  margin: 0;
+}
+.judgements div {
+  display: grid;
+  align-content: start;
+  gap: 0.125rem;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--rule);
+}
+.judgements dt {
+  color: var(--slate);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.judgements dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.feedbackGroups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-4) var(--space-5);
+}
+.feedbackGroup {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+}
+.feedbackGroup h5 {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.conceptList,
+.noteList {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: 1.125rem;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.conceptName { font-weight: 600; }
+.conceptNotes {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  padding-left: 1rem;
+  color: var(--slate);
+  list-style: circle;
+}
+.claimList {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.claimList li {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.claimText { font-weight: 600; }
+.claimNote { color: var(--slate); }
+
 /* --- What next ----------------------------------------------------------- */
 
 .next {
@@ -257,4 +373,97 @@
   .page { gap: var(--space-5); }
   .nextActions > * { flex: 1 1 100%; }
   .turnAnswer { padding-left: var(--space-3); }
+  .feedback { padding: var(--space-4); }
+  .judgements {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3) var(--space-4);
+  }
+}
+
+/* --- Print ------------------------------------------------------------------
+ * A4, ink on white, no navigation or controls. Everything is scoped to this
+ * page: the site header lives in the shared layout, so it is hidden only while
+ * this report's root (.page) is in the document.
+ */
+
+.printOnly { display: none; }
+.printBrand {
+  color: var(--slate);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+@media print {
+  /* A named page, used only by this report's root, so other routes keep the
+     browser's own page setup even after this stylesheet has loaded. */
+  @page report {
+    size: A4;
+    margin: 16mm 15mm 18mm;
+  }
+
+  :global(body):has(.page) { background: #fff; }
+  :global(body):has(.page) :global(.app-header),
+  :global(body):has(.page) :global(.skip-link) { display: none; }
+
+  .printOnly { display: block; }
+  .meta .printOnly { display: list-item; list-style: none; }
+  .screenOnly,
+  .printAction,
+  .generate,
+  .next { display: none; }
+
+  .page {
+    page: report;
+    max-width: none;
+    padding: 0;
+    gap: var(--space-5);
+  }
+  .block { padding-top: var(--space-5); }
+
+  /* Breaks: headings stay with what follows; small units stay whole. */
+  .page h1,
+  .page h2,
+  .page h3,
+  .page h4,
+  .page h5 { break-after: avoid; }
+  .page p,
+  .page li { orphans: 3; widows: 3; }
+  .head,
+  .reportHead,
+  .turnHead,
+  .judgements,
+  .judgements div,
+  .feedbackGroup,
+  .claimList li,
+  .definitions div,
+  .records li,
+  .page :global(.score-scale),
+  .page :global(.dimension-bars tr) { break-inside: avoid; }
+  /* The question-by-question section starts on a fresh page. */
+  .transcriptBlock { break-before: page; }
+
+  /* Browsers drop background colours when printing; the score bars and the
+     highlighter are made of them, so keep them. */
+  .page :global(.scale-track),
+  .page :global(.scale-fill),
+  .page :global(.evidence),
+  .page :global(.status-tag) {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .page :global(.scale-fill--animate) { animation: none; }
+
+  /* The methodology prints open (see AssessmentReport); its toggle becomes a heading. */
+  .method summary {
+    min-height: 0;
+    color: var(--ink);
+    cursor: auto;
+    list-style: none;
+  }
+  .method summary::-webkit-details-marker { display: none; }
+
+  .feedback { padding: var(--space-3) var(--space-4); }
+  .page a { color: inherit; text-decoration: none; }
 }

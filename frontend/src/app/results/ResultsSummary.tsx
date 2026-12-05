@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { interviewFlowSteps } from "@/components/flow/interviewFlow";
 import {
@@ -51,6 +52,8 @@ function Results({ interviewId }: { interviewId: string }) {
   const [generateError, setGenerateError] = useState<GenerateAdvice | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+  // Set only while printing, for the printed report's "Printed on" line.
+  const [printedOn, setPrintedOn] = useState<string | null>(null);
 
   // Synchronous lock: a second click in the same tick still sees `generating`
   // as false, and two concurrent requests would race the backend's
@@ -120,6 +123,39 @@ function Results({ interviewId }: { interviewId: string }) {
 
   const interview = load.kind === "ready" ? load.interview : null;
   const completed = interview?.status === "completed";
+
+  // While printing (from the button or the browser's own Print), date the
+  // report and give the saved PDF a sensible name; both are undone afterwards,
+  // so the page's own title is never changed for good.
+  useEffect(() => {
+    let savedTitle: string | null = null;
+    const before = () => {
+      const today = formatDate(new Date().toISOString());
+      // Render the date before the browser lays the page out for printing.
+      flushSync(() => setPrintedOn(today));
+      // Keep the real title if a second beforeprint arrives before afterprint.
+      if (savedTitle === null) {
+        savedTitle = document.title;
+      }
+      document.title = today ? `Interview report – ${today}` : "Interview report";
+    };
+    const after = () => {
+      if (savedTitle !== null) {
+        document.title = savedTitle;
+        savedTitle = null;
+      }
+      setPrintedOn(null);
+    };
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    return () => {
+      window.removeEventListener("beforeprint", before);
+      window.removeEventListener("afterprint", after);
+      if (savedTitle !== null) {
+        document.title = savedTitle;
+      }
+    };
+  }, []);
 
   /** Same calls as before, in the same order: complete (409 tolerated), then assess. */
   const generate = async () => {
@@ -242,16 +278,28 @@ function Results({ interviewId }: { interviewId: string }) {
         {announcement}
       </p>
 
-      <FlowSteps
-        steps={interviewFlowSteps({ resumeId: interview.resume_id }).map((step) =>
-          // An interview still in progress isn't a finished step yet.
-          step.key === "interview" && !completed ? { ...step, complete: false } : step
-        )}
-        current="report"
-      />
+      <div className={styles.screenOnly}>
+        <FlowSteps
+          steps={interviewFlowSteps({ resumeId: interview.resume_id }).map((step) =>
+            // An interview still in progress isn't a finished step yet.
+            step.key === "interview" && !completed ? { ...step, complete: false } : step
+          )}
+          current="report"
+        />
+      </div>
 
       <header className={styles.head}>
-        <h1>Interview report</h1>
+        <p className={`${styles.printOnly} ${styles.printBrand}`}>Interview Intelligence</p>
+        <div className={styles.titleRow}>
+          <h1>Interview report</h1>
+          {completed && (
+            <div className={styles.printAction}>
+              <Button variant="secondary" size="sm" icon="document" onClick={() => window.print()}>
+                Print or save as PDF
+              </Button>
+            </div>
+          )}
+        </div>
         <p className={styles.objective}>{interview.objective}</p>
         <ul className={styles.meta} aria-label="Interview details">
           <li>
@@ -263,6 +311,7 @@ function Results({ interviewId }: { interviewId: string }) {
           </li>
           <li>{plural(answeredTurns.length, "question answered", "questions answered")}</li>
           {startedOn && <li>Started {startedOn}</li>}
+          {printedOn && <li className={styles.printOnly}>Printed {printedOn}</li>}
         </ul>
       </header>
 
@@ -293,18 +342,28 @@ function Results({ interviewId }: { interviewId: string }) {
               </div>
             )}
 
+            {assessmentState.kind !== "checking" && (
+              <p className={styles.printOnly}>
+                {assessmentState.kind === "failed"
+                  ? "The assessment couldn't be loaded when this report was printed."
+                  : "No assessment has been generated for this interview."}
+              </p>
+            )}
+
             {assessmentState.kind === "failed" && (
-              <Notice
-                tone="error"
-                title="Your assessment couldn't be loaded"
-                actions={
-                  <Button size="sm" icon="refresh" onClick={() => void loadAssessment()}>
-                    Try again
-                  </Button>
-                }
-              >
-                {assessmentState.message}
-              </Notice>
+              <div className={styles.screenOnly}>
+                <Notice
+                  tone="error"
+                  title="Your assessment couldn't be loaded"
+                  actions={
+                    <Button size="sm" icon="refresh" onClick={() => void loadAssessment()}>
+                      Try again
+                    </Button>
+                  }
+                >
+                  {assessmentState.message}
+                </Notice>
+              </div>
             )}
 
             {assessmentState.kind === "none" && (
