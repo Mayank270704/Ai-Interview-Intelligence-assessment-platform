@@ -125,3 +125,61 @@ class InterviewStateResponse(BaseModel):
     current_question: GeneratedQuestion | None = None
     knowledge_state: CandidateKnowledgeState
     turns: list[InterviewTurnResponse]
+
+
+class InterviewAssessmentSummary(BaseModel):
+    """The scores of an interview's stored assessment, without its written narrative."""
+
+    overall_score: int
+    technical_knowledge: int
+    knowledge_depth: int
+    problem_solving: int
+    communication: int
+    resume_claim_accuracy: int | None = None
+    turns_assessed: int
+    created_at: datetime
+
+
+class InterviewSummary(BaseModel):
+    """One interview in its owner's list: identifiers, labels, counts and timestamps only.
+
+    Never carries questions, answers, transcripts, analysis, evaluations or resume content.
+    """
+
+    id: str
+    objective: str
+    difficulty: QuestionDifficulty
+    # One of the known statuses, or -- for a row with any other value -- that value
+    # unchanged, so one unexpected row neither fails the whole list nor is hidden.
+    status: InterviewStatus | str
+    created_at: datetime
+    resume_id: str | None = None
+    candidate_id: str
+    answered_count: int
+    # The latest of the interview's, its newest turn's and its assessment's
+    # created_at. The database records no answer-submission or completion time,
+    # so this is when activity was last stored, not exactly when it happened.
+    last_activity_at: datetime
+    assessment: InterviewAssessmentSummary | None = None
+
+
+class InterviewStatusCounts(BaseModel):
+    """How many interviews the owner has in each status, regardless of the list limit.
+
+    `other` counts interviews whose status is none of the known ones, so `total`
+    always equals created + in_progress + completed + other.
+    """
+
+    total: int
+    created: int
+    in_progress: int
+    completed: int
+    other: int
+
+
+class InterviewListResponse(BaseModel):
+    """The owner's most recent interviews, newest first, with counts across all of them."""
+
+    items: list[InterviewSummary]
+    limit: int
+    counts: InterviewStatusCounts
