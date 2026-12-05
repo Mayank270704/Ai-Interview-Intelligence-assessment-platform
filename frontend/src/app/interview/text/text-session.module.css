@@ -1,0 +1,155 @@
+/* Text interview workspace: status bar, the interviewer's question, the answer. */
+
+.page {
+  display: grid;
+  gap: var(--space-6);
+  max-width: calc(46rem + 2 * var(--gutter));
+  margin: 0 auto;
+  padding: var(--space-6) var(--gutter) var(--space-9);
+}
+
+.loading,
+.loadError {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* --- Session bar: status, not content ----------------------------------- */
+
+.session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--rule);
+}
+.sessionText {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1 1 18rem;
+}
+.title {
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--slate);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.changed { color: var(--ink); }
+
+/* --- The interviewer's question: the focal point ------------------------ */
+
+.question {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+}
+.speaker {
+  color: var(--slate);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.topic {
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+.topic span {
+  color: var(--ink);
+  font-weight: 500;
+}
+.questionText {
+  max-width: 34em;
+  font-size: clamp(var(--text-lg), 1.2rem + 0.9vw, var(--text-2xl));
+  font-weight: 400;
+  font-stretch: normal;
+  line-height: 1.38;
+  letter-spacing: -0.005em;
+}
+.questionText:focus { outline: none; }
+
+.received {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+.received svg { color: var(--verified); flex-shrink: 0; }
+
+/* --- The candidate's answer --------------------------------------------- */
+
+.answer {
+  display: grid;
+  gap: var(--space-4);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--rule);
+}
+
+/* Comfortable for long answers: taller, roomier, and the line length capped. */
+.answer textarea.editor {
+  min-height: 14rem;
+  padding: var(--space-4);
+  line-height: 1.6;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+}
+.status {
+  display: grid;
+  gap: 0.125rem;
+}
+.count {
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.shortcut {
+  color: var(--slate);
+  font-size: var(--text-xs);
+}
+
+/* --- Completed ---------------------------------------------------------- */
+
+.complete {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  padding: var(--space-6) 0;
+}
+.complete p { max-width: var(--measure); color: var(--slate); }
+.completeIcon { color: var(--verified); }
+
+/* --- Phones: the submit bar stays in thumb reach ------------------------- */
+
+@media (max-width: 640px) {
+  .page { gap: var(--space-5); padding-bottom: var(--space-7); }
+  .session > :last-child { width: 100%; }
+  .answer textarea.editor { min-height: 11rem; }
+  .actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin: 0 calc(-1 * var(--gutter));
+    padding: var(--space-3) var(--gutter) max(var(--space-3), env(safe-area-inset-bottom));
+    border-top: 1px solid var(--rule);
+    background: var(--paper);
+  }
+  .actions > :last-child { flex: 1 1 auto; }
+  .shortcut { display: none; }
+}
