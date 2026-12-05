@@ -428,6 +428,18 @@
   .page h3,
   .page h4,
   .page h5 { break-after: avoid; }
+  /* "Your answer" is a label, not a heading: keep it with the answer it introduces.
+     Chrome ignores break-after between grid items, so the answer block prints as
+     plain block flow, with a margin in place of the grid gap. */
+  .turnAnswer { display: block; }
+  .answerLabel {
+    break-after: avoid;
+    margin-bottom: var(--space-1);
+  }
+  /* Same for the feedback box, so its heading stays with what follows; the
+     margins reproduce the grid gap exactly (its children have no margins). */
+  .feedback { display: block; }
+  .feedback > * + * { margin-top: var(--space-4); }
   .page p,
   .page li { orphans: 3; widows: 3; }
   .head,
