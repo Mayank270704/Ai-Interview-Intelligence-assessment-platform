@@ -3,7 +3,7 @@
 import base64
 import logging
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
 
 from app.ai.voice.client import VoiceClient, VoiceConfigurationError
@@ -14,6 +14,7 @@ from app.ai.voice.provider import (
 )
 from app.core.constants import (
     INTERVIEW_STATUS_COMPLETED,
+    INTERVIEW_STATUS_CREATED,
     INTERVIEW_STATUS_IN_PROGRESS,
 )
 from app.core.exceptions import InterviewPipelineError
@@ -31,9 +32,11 @@ from app.schemas.assessment import FinalAssessment
 from app.schemas.interview import (
     InterviewAnswerRequest,
     InterviewAnswerResponse,
+    InterviewListResponse,
     InterviewQuestionResponse,
     InterviewStartRequest,
     InterviewStateResponse,
+    InterviewStatusCounts,
     InterviewTurnResponse,
     AnsweredTurnResponse,
 )
@@ -60,6 +63,12 @@ ALLOWED_AUDIO_MIME_TYPES = {
     "audio/x-m4a",
     "audio/aac",
 }
+
+INTERVIEW_LIST_DEFAULT_LIMIT = 10
+INTERVIEW_LIST_MAX_LIMIT = 50
+KNOWN_INTERVIEW_STATUSES = frozenset(
+    {INTERVIEW_STATUS_CREATED, INTERVIEW_STATUS_IN_PROGRESS, INTERVIEW_STATUS_COMPLETED}
+)
 
 MAX_VIDEO_ANSWER_BYTES = 50 * 1024 * 1024
 ALLOWED_VIDEO_MIME_TYPES = {
@@ -163,6 +172,48 @@ def _execute_answer_turn(
         raise HTTPException(status_code=500, detail="Interview turn was not persisted")
 
     return service, question
+
+
+@router.get("", response_model=InterviewListResponse)
+def list_interviews(
+    limit: int = Query(INTERVIEW_LIST_DEFAULT_LIMIT, ge=1, le=INTERVIEW_LIST_MAX_LIMIT),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> InterviewListResponse:
+    """The authenticated user's most recent interviews, newest first, plus status counts.
+
+    Read-only. The owner is always the authenticated user; no owner, user or
+    candidate id is taken from the request. An assessment appears only if it is
+    already stored -- none is ever generated here. Counts cover all of the user's
+    interviews, independently of `limit`.
+    """
+    # Mirrors ensure_owner: an identity without an id must never match anything.
+    if not current_user.id:
+        raise HTTPException(status_code=401, detail="Invalid or expired credentials")
+
+    items = interview_repository.list_interview_summaries(session, current_user.id, limit)
+    by_status = interview_repository.count_interviews_by_status(session, current_user.id)
+
+    # Any status other than the known three is counted, not dropped, so the
+    # four parts always add up to the total.
+    unexpected = {status: count for status, count in by_status.items() if status not in KNOWN_INTERVIEW_STATUSES}
+    if unexpected:
+        logger.warning(
+            "Interview list found %d interview(s) with unexpected status values: %s",
+            sum(unexpected.values()),
+            ", ".join(sorted(str(status) for status in unexpected)),
+        )
+    return InterviewListResponse(
+        items=items,
+        limit=limit,
+        counts=InterviewStatusCounts(
+            total=sum(by_status.values()),
+            created=by_status.get(INTERVIEW_STATUS_CREATED, 0),
+            in_progress=by_status.get(INTERVIEW_STATUS_IN_PROGRESS, 0),
+            completed=by_status.get(INTERVIEW_STATUS_COMPLETED, 0),
+            other=sum(unexpected.values()),
+        ),
+    )
 
 
 @router.post("", response_model=InterviewQuestionResponse)
