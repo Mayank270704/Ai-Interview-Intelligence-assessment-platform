@@ -1,0 +1,622 @@
+/* Dashboard: the user's interview history, the latest assessment, and next steps.
+ * The Marked Transcript: ink on paper, fine rules, cobalt only for actions and
+ * data. One raised surface (the latest assessment and its companion panel);
+ * everything else sits on the page. Phones first; 48rem (768px) and 64rem
+ * (1024px) open the layout up. */
+
+.page {
+  display: grid;
+  gap: var(--space-7);
+  max-width: calc(var(--container-app) + 2 * var(--gutter));
+  margin: 0 auto;
+  padding: var(--space-7) var(--gutter) var(--space-9);
+}
+
+.section {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.sectionTitle {
+  font-size: var(--text-lg);
+}
+
+.sectionHead {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.quiet {
+  max-width: var(--measure);
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+
+/* A coverage note: what the shown data does and doesn't include. */
+.note {
+  max-width: var(--measure);
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--rule-strong);
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+
+.objective {
+  font-family: var(--font-serif);
+  overflow-wrap: anywhere;
+}
+
+/* --- Welcome ------------------------------------------------------------------ */
+
+.welcome {
+  display: grid;
+  gap: var(--space-5);
+  align-items: end;
+  padding-bottom: var(--space-6);
+  border-bottom: 1px solid var(--rule);
+}
+
+.welcomeText {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.eyebrow {
+  color: var(--cobalt);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.title {
+  font-family: var(--font-serif);
+  font-size: clamp(2.25rem, 1.75rem + 1.6vw, 3rem);
+  font-weight: 500;
+  font-stretch: normal;
+  letter-spacing: -0.02em;
+  line-height: var(--leading-tight);
+}
+
+.signedIn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  color: var(--slate);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.signedIn strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+/* A small "signed in" marker in the verified ink. */
+.signedIn::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: var(--radius-round);
+  background: var(--verified);
+}
+
+.primaryAction {
+  min-height: 3rem;
+  padding-inline: var(--space-5);
+}
+
+@media (max-width: 47.99rem) {
+  .primaryAction {
+    width: 100%;
+  }
+}
+
+@media (min-width: 48rem) {
+  .welcome {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+/* --- Loading ---------------------------------------------------------------- */
+
+.loading {
+  display: grid;
+  gap: var(--space-5);
+}
+
+/* --- Statistics: one ledger, Total leading --------------------------------- */
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+}
+
+.stat {
+  display: flex;
+  flex-direction: column-reverse; /* figure above label; the label stays first in reading order */
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+}
+
+/* Rules between figures: vertical inside a row, horizontal between rows. */
+.stat:nth-child(2n) {
+  border-left: 1px solid var(--rule);
+}
+.stat:nth-child(n + 3) {
+  border-top: 1px solid var(--rule);
+}
+
+.statLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+
+/* Status markers echo the status tags' inks; Total carries none. */
+.statLabel::before {
+  content: "";
+  flex-shrink: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: var(--radius-round);
+  background: transparent;
+}
+.markCompleted .statLabel::before { background: var(--verified); }
+.markInProgress .statLabel::before { background: var(--cobalt); }
+.markNotStarted .statLabel::before { box-shadow: inset 0 0 0 1.5px var(--rule-strong); }
+.markOther .statLabel::before { background: var(--unclear); }
+.markAssessed .statLabel::before { background: var(--ink); }
+.markTotal .statLabel::before { display: none; }
+
+.statValue {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  font-variant-numeric: tabular-nums;
+}
+.markTotal .statValue {
+  font-size: var(--text-3xl);
+}
+
+/* Cells share a height; content sits on the bottom line, so labels align. */
+.stat {
+  justify-content: flex-start; /* bottom, in a column-reverse box */
+}
+.statLabel {
+  white-space: nowrap;
+}
+
+@media (min-width: 48rem) and (max-width: 63.99rem) {
+  /* Tablet: three per row, ruled like a ledger. */
+  .stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .stat,
+  .stat:nth-child(2n),
+  .stat:nth-child(n + 3) {
+    padding: var(--space-4) var(--space-5);
+    border-top: 0;
+    border-left: 1px solid var(--rule);
+  }
+  .stat:nth-child(3n + 1) {
+    border-left: 0;
+  }
+  .stat:nth-child(n + 4) {
+    border-top: 1px solid var(--rule);
+  }
+}
+
+@media (min-width: 64rem) {
+  /* One row, however many figures the model lists (at most six); Total widest. */
+  .stats {
+    grid-template-columns: minmax(0, 1.35fr);
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+  .stat,
+  .stat:nth-child(2n),
+  .stat:nth-child(n + 3) {
+    padding: var(--space-5) var(--space-4);
+    border-top: 0;
+    border-left: 1px solid var(--rule);
+  }
+  .stat:first-child {
+    padding-left: var(--space-5);
+    border-left: 0;
+  }
+}
+
+/* --- Overview: the latest assessment beside the resume panel ----------------- */
+
+.overview {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.panel {
+  display: grid;
+  align-content: start;
+  gap: var(--space-5);
+  min-width: 0;
+  padding: var(--space-5);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+}
+
+@media (min-width: 48rem) {
+  .panel {
+    padding: var(--space-6);
+  }
+}
+
+.overview > aside {
+  display: grid;
+  min-width: 0;
+}
+
+@media (min-width: 64rem) {
+  .overview {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+}
+
+/* --- Latest assessment -------------------------------------------------------- */
+
+.panelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.assessmentBody {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.assessmentLead {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.assessmentObjective {
+  font-size: var(--text-xl);
+  line-height: var(--leading-snug);
+}
+
+.assessmentMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+.assessmentMeta li + li::before {
+  content: "·";
+  margin-right: var(--space-3);
+  color: var(--rule-strong);
+}
+
+/* The overall score leads: a large figure over its scale. */
+.assessmentLead :global(.score-scale) {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+}
+
+.dimensions {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.dimensionsTitle {
+  color: var(--slate);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Dimension rows: label above its bar, the figure on the right, for quick scanning. */
+.dimensions :global(.dimension-bars th) {
+  color: var(--ink);
+  font-weight: 500;
+}
+.dimensions :global(.dimension-bars__value) {
+  color: var(--ink);
+}
+
+/* Above the shared table's own phone layout (560px), names keep to one line and
+   the bars take the rest of the width. */
+@media (min-width: 35.0625rem) {
+  .dimensions :global(.dimension-bars th) {
+    width: 1%;
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 48rem) {
+  .assessmentBody {
+    grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+  .dimensions {
+    padding-left: var(--space-6);
+    border-left: 1px solid var(--rule);
+  }
+}
+
+.reportLink {
+  justify-self: start;
+}
+
+/* --- Resume panel ----------------------------------------------------------------- */
+
+/* Heading, then source (or note, or guidance), then the actions -- pushed to the
+   foot when the panel is stretched beside the assessment. */
+.resumePanel {
+  grid-template-rows: auto auto 1fr;
+}
+.resumePanel > .actionList {
+  align-self: end;
+}
+
+.resumeSource {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--cobalt);
+  background: var(--paper);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+.resumeSourceLabel {
+  color: var(--slate);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.resumeSourceObjective {
+  font-family: var(--font-serif);
+  font-size: var(--text-md);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+.resumeSourceDate {
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+
+.actionList {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.actionList > li {
+  display: grid;
+}
+
+.actionList :global(.btn) {
+  justify-content: flex-start;
+}
+
+@media (min-width: 48rem) and (max-width: 63.99rem) {
+  /* Full width but below the two-column layout: actions sit side by side. */
+  .actionList {
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  }
+}
+
+/* --- Recent interviews ----------------------------------------------------------- */
+
+.recentHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.interviewList {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule-strong);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "main main"
+    "status score"
+    "link link";
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-5) var(--space-2);
+  border-bottom: 1px solid var(--rule);
+  transition: background-color var(--dur-feedback) var(--ease-out);
+}
+.row:hover {
+  background: var(--surface);
+}
+
+.rowMain {
+  grid-area: main;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.rowTitle {
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  font-weight: 500;
+  font-stretch: normal;
+  letter-spacing: 0;
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.rowMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+.rowMeta li + li::before {
+  content: "·";
+  margin-right: var(--space-3);
+  color: var(--rule-strong);
+}
+/* The first meta item, difficulty, reads as a small label. */
+.difficulty {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.6;
+}
+
+.rowStatus {
+  grid-area: status;
+  justify-self: start;
+}
+
+.rowScore {
+  grid-area: score;
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.score {
+  color: var(--ink);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.score small {
+  margin-left: 0.125rem;
+  color: var(--slate);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.noScore {
+  color: var(--slate);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.rowLink {
+  grid-area: link;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 2.75rem; /* 44px touch target */
+  color: var(--cobalt);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.rowLink:hover {
+  color: var(--cobalt-deep);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.arrow {
+  transition: transform var(--dur-feedback) var(--ease-out);
+}
+.rowLink:hover .arrow {
+  transform: translateX(2px);
+}
+
+@media (min-width: 48rem) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) 8.5rem 7.5rem 7.5rem;
+    grid-template-areas: "main status score link";
+    gap: var(--space-5);
+    padding-inline: var(--space-3);
+  }
+  .rowLink {
+    justify-self: end;
+  }
+}
+
+.showMore {
+  justify-self: start;
+}
+
+/* Phones: metadata wraps freely, so the middot separators give way to spacing
+   (a separator must never start a line). */
+@media (max-width: 47.99rem) {
+  .rowMeta li + li::before,
+  .assessmentMeta li + li::before {
+    content: none;
+  }
+  .rowMeta {
+    gap: var(--space-1) var(--space-4);
+  }
+  .assessmentMeta {
+    gap: var(--space-1) var(--space-4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row,
+  .arrow {
+    transition: none;
+  }
+  .rowLink:hover .arrow {
+    transform: none;
+  }
+}
+
+/* --- Empty history ---------------------------------------------------------------- */
+
+.emptyPanel {
+  padding: var(--space-6);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-panel);
+}

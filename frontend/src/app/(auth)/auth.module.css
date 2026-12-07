@@ -1,30 +1,127 @@
-/* Login and signup frame. Page-scoped, so it lives beside the route group. */
+/* Login and signup frame. Page-scoped, so it lives beside the route group.
+ * The form is the focal point: one raised sheet on the paper. Shared form
+ * controls are refined only inside that sheet (.form ...), so every other
+ * form in the app is unaffected. */
 
 .page {
   display: grid;
-  grid-template-columns: minmax(0, 26rem) minmax(0, 30rem);
+  grid-template-columns: minmax(0, 28rem) minmax(0, 32rem);
   justify-content: space-between;
-  align-items: start;
+  align-items: center;
   gap: var(--space-8);
   /* Overrides the legacy app-wide <main> width and padding. */
   max-width: var(--container-app);
+  min-height: calc(100vh - 4rem - 1px); /* below the 4rem header and its 1px rule */
   margin: 0 auto;
   padding: var(--space-8) var(--gutter) var(--space-9);
 }
 
-.form { min-width: 0; }
+/* --- The form sheet -------------------------------------------------------- */
 
-/* --- Form ---------------------------------------------------------------- */
+.form {
+  min-width: 0;
+  padding: var(--space-7) var(--space-6) var(--space-6);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--cobalt);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 1px 2px rgb(27 36 54 / 0.04), 0 12px 32px -20px rgb(27 36 54 / 0.18);
+}
+
+/* Heading: the editorial serif, larger, with a quieter lede. */
+.form :global(.page-head) {
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
+}
+.form :global(.page-head__title),
+.form h1 {
+  font-family: var(--font-serif);
+  font-size: var(--text-3xl);
+  font-weight: 500;
+  font-stretch: normal;
+  letter-spacing: -0.02em;
+  line-height: var(--leading-tight);
+}
+.form :global(.page-head__lede) {
+  font-size: var(--text-md);
+  line-height: var(--leading-body);
+}
+
+/* Fields: taller controls, a clear focus ring, honest error and disabled states. */
+.form :global(.form-field + .form-field) {
+  margin-top: var(--space-5);
+}
+.form :global(.form-label) {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.form :global(.input) {
+  min-height: 3rem;
+  padding: var(--space-2) var(--space-4);
+  border-color: var(--rule-strong);
+  border-radius: 6px;
+}
+.form :global(.input):hover:not(:disabled) {
+  border-color: var(--ink);
+}
+.form :global(.input):focus-visible {
+  border-color: var(--cobalt);
+  box-shadow: 0 0 0 3px var(--cobalt-tint), 0 0 0 1px var(--cobalt) inset;
+}
+.form :global(.input)[aria-invalid="true"] {
+  border-color: var(--unsupported);
+  background: var(--surface);
+}
+.form :global(.input)[aria-invalid="true"]:focus-visible {
+  box-shadow: 0 0 0 3px var(--unsupported-tint), 0 0 0 1px var(--unsupported) inset;
+}
+.form :global(.input):disabled {
+  background: var(--wash);
+  border-color: var(--rule);
+}
+.form :global(.form-error) {
+  font-weight: 500;
+}
+
+/* The show/hide password control: same height as the field, its own quiet hover. */
+.form :global(.input-affix .input) {
+  padding-right: 3.5rem;
+}
+.form :global(.input-affix__button) {
+  width: 3rem;
+  border-left: 1px solid var(--rule);
+  border-radius: 0 6px 6px 0;
+}
+.form :global(.input-affix__button):hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+.form :global(.input-affix__button):disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
 
 .notice { margin-top: var(--space-5); }
 .actions { margin-top: var(--space-6); }
 
+/* The main action: full width and a little taller than other buttons. */
+.actions :global(.btn) {
+  min-height: 3rem;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
 .switch {
-  margin-top: var(--space-5);
+  margin-top: var(--space-6);
   padding-top: var(--space-5);
   border-top: 1px solid var(--rule);
   color: var(--slate);
   font-size: var(--text-sm);
+  text-align: center;
+}
+.switch a {
+  font-weight: 600;
 }
 
 /* Signup, when the address must be confirmed before a session exists. */
@@ -41,32 +138,90 @@
   font-size: var(--text-sm);
 }
 
-/* --- The worked example ------------------------------------------------- */
+/* --- The worked example: a claim, and the question it becomes ----------------- */
 
 .specimen {
   display: grid;
-  gap: var(--space-5);
-  margin: var(--space-6) 0 0;
-  padding-left: var(--space-6);
-  border-left: 1px solid var(--rule);
+  gap: var(--space-6);
+  margin: 0;
 }
 
-.claim,
-.question {
+.specimenTitle {
+  color: var(--cobalt);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Two steps joined by a rule: the thread from what you wrote to what you're asked. */
+.thread {
+  position: relative;
+  display: grid;
+  gap: var(--space-7);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.thread::before {
+  content: "";
+  position: absolute;
+  top: 1rem;
+  bottom: 1rem;
+  left: 0.875rem;
+  width: 1px;
+  background: var(--rule-strong);
+}
+
+.step {
+  position: relative;
   display: grid;
   gap: var(--space-2);
+  padding-left: var(--space-8);
+  counter-increment: step;
 }
-.claim p:last-child { max-width: 36ch; }
+.step::before {
+  content: counter(step);
+  position: absolute;
+  top: -0.125rem;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-round);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.step:last-child::before {
+  border-color: var(--cobalt);
+  background: var(--cobalt);
+  color: #ffffff;
+}
 
-.question p:last-child {
+.stepLabel {
+  color: var(--slate);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+/* What the candidate wrote: plain sans, the quantified claim highlighted. */
+.claim {
+  max-width: 34ch;
+  font-size: var(--text-lg);
+  line-height: var(--leading-body);
+}
+
+/* What the interviewer asks: the serif, larger. */
+.question {
+  max-width: 30ch;
   font-size: var(--text-xl);
   line-height: 1.4;
-  max-width: 30ch;
-}
-
-.source {
-  font-size: var(--text-sm);
-  color: var(--slate);
 }
 
 .caption {
@@ -82,8 +237,20 @@
 @media (max-width: 860px) {
   .page {
     grid-template-columns: minmax(0, 1fr);
-    max-width: calc(26rem + 2 * var(--gutter));
+    max-width: calc(28rem + 2 * var(--gutter));
+    min-height: 0;
+    align-items: start;
     padding-top: var(--space-6);
   }
   .specimen { display: none; }
+}
+
+@media (max-width: 480px) {
+  .form {
+    padding: var(--space-6) var(--space-5) var(--space-5);
+  }
+  .form :global(.page-head__title),
+  .form h1 {
+    font-size: var(--text-2xl);
+  }
 }
