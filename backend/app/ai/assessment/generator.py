@@ -304,7 +304,7 @@ Return valid JSON matching the required schema."""
         recovered = [concept for concept in concept_states if concept.recovered and not concept.incorrect]
 
         strengths = [
-            f"Demonstrated {readable_concept(concept.concept)} clearly, with strong evidence."
+            f"Demonstrated {readable_concept(concept.concept)} with strong evidence."
             for concept in steady
             if concept.confidence == "high"
         ]
@@ -329,8 +329,7 @@ Return valid JSON matching the required schema."""
         claim_sentence = ""
         if dimensions.resume_claim_accuracy is not None:
             claim_sentence = (
-                f" Resume claim accuracy scored {dimensions.resume_claim_accuracy}/100, based on the "
-                "resume claims the interview asked about directly."
+                f" Resume claim accuracy scored {dimensions.resume_claim_accuracy}/100 on the claims asked about directly."
             )
         recovery_sentence = ""
         if recovered:

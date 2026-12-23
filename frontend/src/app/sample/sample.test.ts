@@ -76,3 +76,31 @@ test("the printed report puts the whole summary first, then the details on a new
   const banner = readFileSync(join(src, "components/waiting/waiting.module.css"), "utf-8");
   assert.match(banner, /@media print \{\s*\.region \{\s*display: none;/);
 });
+
+// Small boxes kept whole on one page (break-inside: avoid), so they may stay grids.
+const PRINT_GRID_ALLOWED = new Set(["head", "loading", "loadError", "judgements", "titleRow", "generateActions", "nextActions", "turnAnswer", "feedback"]);
+
+test("in print, every report grid is block flow, so long interviews never overlap", () => {
+  const css = readFileSync(join(src, "app/results/results.module.css"), "utf-8")
+    .replace(/\r\n/g, "\n")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
+  const [screen, print] = css.split("@media print {");
+  const grids = new Set<string>();
+  for (const rule of screen.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+    if (/display:\s*grid/.test(rule[2])) {
+      for (const selector of rule[1].split(",")) {
+        const name = selector.trim().match(/^\.([A-Za-z]+)$/)?.[1];
+        if (name) grids.add(name);
+      }
+    }
+  }
+  const blockRules = [...print.matchAll(/([^{}]+)\{\s*display: (?:block|flex|none);/g)].map((rule) => rule[1]);
+  const printedAsBlock = (name: string) =>
+    blockRules.some((selectors) => selectors.split(",").some((selector) => selector.trim() === `.${name}`));
+  const missing = [...grids].filter((name) => !PRINT_GRID_ALLOWED.has(name) && !printedAsBlock(name));
+  assert.deepEqual(missing, [], "grid boxes that would print as grids");
+  // An inline-block cannot split across pages, and a tall one overlaps what follows.
+  assert.doesNotMatch(print, /inline-block/);
+  // Nothing after the report may start a page of its own (a blank last page).
+  assert.match(print, /:global\(\.app-content\) ~ \* \{ display: none; \}/);
+});

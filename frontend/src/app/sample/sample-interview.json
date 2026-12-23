@@ -590,16 +590,16 @@
     "communication": 83,
     "resume_claim_accuracy": 88,
     "strengths": [
-      "Demonstrated caching clearly, with strong evidence.",
-      "Demonstrated cache stampede protection clearly, with strong evidence.",
-      "Demonstrated performance measurement clearly, with strong evidence.",
-      "Demonstrated row locking clearly, with strong evidence.",
+      "Demonstrated caching with strong evidence.",
+      "Demonstrated cache stampede protection with strong evidence.",
+      "Demonstrated performance measurement with strong evidence.",
+      "Demonstrated row locking with strong evidence.",
       "transaction isolation: recovered after a follow-up."
     ],
     "weaknesses": [
       "cache invalidation was not demonstrated."
     ],
-    "summary": "Across the interview on Backend engineer, the candidate scored 77/100 overall, with technical knowledge at 73/100, knowledge depth at 67/100, problem solving at 75/100, and communication at 83/100. Resume claim accuracy scored 88/100, based on the resume claims the interview asked about directly. transaction isolation was recovered after a follow-up.",
+    "summary": "Across the interview on Backend engineer, the candidate scored 77/100 overall, with technical knowledge at 73/100, knowledge depth at 67/100, problem solving at 75/100, and communication at 83/100. Resume claim accuracy scored 88/100 on the claims asked about directly. transaction isolation was recovered after a follow-up.",
     "turns_assessed": 5,
     "created_at": "2026-01-15T10:20:00Z"
   }

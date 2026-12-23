@@ -406,6 +406,9 @@
   :global(body):has(.page) { background: #fff; }
   :global(body):has(.page) :global(.app-header),
   :global(body):has(.page) :global(.skip-link) { display: none; }
+  /* Anything after the report (an empty status region, say) would sit outside the
+     named page and force a blank last page. */
+  :global(body):has(.page) :global(.app-content) ~ * { display: none; }
 
   .printOnly { display: block; }
   .meta .printOnly { display: list-item; list-style: none; }
@@ -419,6 +422,56 @@
     max-width: none;
     padding: 0;
   }
+
+  /* Chrome and Edge do not split grid and inline-block boxes cleanly across printed
+     pages: a tall one is painted over whatever follows it, and the extra height can
+     add a blank page. In print every layout box is plain block flow, which splits
+     anywhere, with margins in place of the grid gaps. */
+  .page,
+  .block,
+  .transcript,
+  .turn,
+  .turnHead,
+  .transcriptIntro,
+  .feedbackGroups,
+  .feedbackGroup,
+  .conceptList,
+  .noteList,
+  .conceptNotes,
+  .claimList,
+  .claimList li,
+  .records,
+  .list,
+  .reportHead,
+  .definitions,
+  .method ol { display: block; }
+  .page > * + * { margin-top: var(--space-5); }
+  .block > * + * { margin-top: var(--space-4); }
+  .turn > * + * { margin-top: var(--space-3); }
+  .turnHead > * + *,
+  .reportHead > * + *,
+  .definitions > * + *,
+  .transcriptIntro > * + *,
+  .feedbackGroup > * + *,
+  .conceptList > li + li,
+  .noteList > li + li,
+  .method ol > li + li { margin-top: var(--space-2); }
+  .conceptNotes > li + li,
+  .claimList li > * + * { margin-top: var(--space-1); }
+  /* A claim's tag, text and note each on their own line, as on screen. */
+  .claimText,
+  .claimNote { display: block; }
+  .claimList li > :global(.status-tag) {
+    display: flex;
+    width: max-content;
+  }
+  .claimList > li + li { margin-top: var(--space-3); }
+  .feedbackGroups > * + * { margin-top: var(--space-4); }
+  .list > li + li { margin-top: 0.125rem; }
+  .records li { break-inside: avoid; }
+  /* The methodology is a <details>; its open contents print as ordinary flow. */
+  .method { display: block; }
+  .method::details-content { display: block; content-visibility: visible; }
 
   /* Breaks: headings stay with what follows; small units stay whole. */
   .page h1,
@@ -445,7 +498,6 @@
   .turnHead,
   .judgements,
   .judgements div,
-  .feedbackGroup,
   .claimList li,
   .definitions div,
   .records li,
@@ -464,17 +516,20 @@
   /* Page 1 is the whole summary; what each score measures, and how it is
      calculated, start the next page. */
   .details { break-before: page; }
-  /* Strengths and areas to improve side by side, each kept whole. */
-  .columns { display: block; }
-  .columns > div {
-    display: inline-block;
-    width: 48%;
-    vertical-align: top;
+  /* Strengths and areas to improve side by side. A flex row still splits across
+     pages, each list continuing in its own column. */
+  .columns {
+    display: flex;
+    align-items: flex-start;
+    gap: 4%;
   }
-  .columns > div + div { margin-left: 4%; }
+  .columns > div {
+    flex: 1 1 0;
+    min-width: 0;
+  }
 
   /* Tighter than on screen, so a typical summary fits on the first page. */
-  .page { gap: var(--space-3); }
+  .page > * + * { margin-top: var(--space-3); }
   .head { gap: var(--space-1); }
   .block { padding-top: var(--space-3); }
   .report > * + * { margin-top: var(--space-3); }
@@ -485,7 +540,6 @@
   }
   .provenance { font-size: var(--text-xs); }
   .list {
-    gap: 0.125rem;
     font-size: var(--text-sm);
     line-height: 1.4;
   }
