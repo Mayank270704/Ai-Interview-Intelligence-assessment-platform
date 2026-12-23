@@ -245,6 +245,25 @@ def start_interview(
     current_user: AuthenticatedUser = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> InterviewQuestionResponse:
+    # An inline profile is saved as a new resume, so it counts toward the day's
+    # profiles; if the interview then fails to start, nothing was saved and the
+    # count is handed back.
+    profile_reservation = (
+        usage.reserve_profile(current_user.id)
+        if request.candidate_profile is not None and not request.resume_id
+        else None
+    )
+    try:
+        return _start_interview(request, current_user, session)
+    except BaseException:
+        if profile_reservation is not None:
+            profile_reservation.refund()
+        raise
+
+
+def _start_interview(
+    request: InterviewStartRequest, current_user: AuthenticatedUser, session: Session
+) -> InterviewQuestionResponse:
     candidate_id = request.candidate_id
     resume_id = request.resume_id
     profile = request.candidate_profile

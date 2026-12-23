@@ -353,3 +353,20 @@ test("a queue that stays busy is reported as busy after the retries", async () =
     busyRetryPolicy.sleep = realSleep;
   }
 });
+
+test("a 422 for an input over a size limit shows the server's reason; other 422s stay generic", async () => {
+  const limit = "An answer can be at most 8,000 characters; this one has 9,000.";
+  stubFetch(() => json(422, { detail: limit, code: "input_limit" }));
+  const refused = await rejection(apiRequest("/interviews/i1/answers"));
+  assert.equal(refused.status, 422);
+  assert.equal(refused.message, limit);
+
+  stubFetch(() => json(413, { detail: "This request is too large: the limit is 256 KB.", code: "input_limit" }));
+  assert.equal((await rejection(apiRequest("/interviews"))).message, "This request is too large: the limit is 256 KB.");
+
+  stubFetch(() => json(422, { detail: [{ loc: ["body"], msg: "Field required" }] }));
+  assert.equal(
+    (await rejection(apiRequest("/interviews"))).message,
+    "We couldn't process that file or request. Please check it and try again.",
+  );
+});

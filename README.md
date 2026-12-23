@@ -153,6 +153,8 @@ requests cannot both take the last unit.
 | `USAGE_LIMITS_ENABLED` | `true` | `false` turns off the daily counters (not the switch above or the answer cap). |
 | `DAILY_INTERVIEWS_PER_USER` | `3` | New interviews per user per UTC day. |
 | `DAILY_UPLOADS_PER_USER` | `5` | Resume uploads per user per UTC day. |
+| `DAILY_PROFILES_PER_USER` | `5` | Profiles a client sends itself, per user per UTC day: `POST /resumes`, or an interview started with an inline profile. The app's own pages never do this. |
+| `DAILY_CANDIDATES_PER_USER` | `5` | Candidates created with `POST /candidates`, per user per UTC day. |
 | `MAX_ANSWERS_PER_INTERVIEW` | `10` | Answers one interview accepts. The last one finishes the interview and creates its assessment; no further question is generated. The page offers to finish after 5. |
 | `DAILY_GEMINI_CALLS` | `400` | Gemini requests per day across all users, every attempt and retry counted. The day ends at midnight Pacific time, when Google resets its quota. At 80% no new upload or interview starts, so interviews in progress can finish. |
 | `GEMINI_CALLS_PER_MINUTE` | `12` | Gemini requests in any 60 seconds, across all users. Bursts go straight through while there is room (one answer makes three calls). A request that finds the last minute full waits up to 20 seconds for room; the browser then retries by itself and shows "Lots of people are interviewing right now". |
@@ -165,6 +167,13 @@ failure was on our side (storage, database, Gemini unreachable); an unreadable P
 or one Gemini refuses on content grounds, stays counted. Deleting data never hands
 counts back. Daily counter rows are deleted after 7 days, per-second rows after a
 minute.
+
+Input sizes are limited too (`backend/app/core/input_limits.py`): an answer is at most
+8,000 characters, an interview objective 300, a candidate name 200 and an email 254. A
+profile sent by a client has a limit for each text field and list, and 100 KB in total.
+A value over its limit gets `422` with `{"detail", "code": "input_limit"}`, where the
+detail names the field and the limit. Request bodies are capped at 256 KB, or the file
+limit plus 1 MB for the upload routes; a larger body gets `413` before it is read in full.
 
 ### Deleting a resume and its data
 

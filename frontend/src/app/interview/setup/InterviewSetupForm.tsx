@@ -38,6 +38,7 @@ import {
   recordingSupport,
   startErrorKind,
   startErrorMessage,
+  MAX_OBJECTIVE_CHARS,
   validateObjective,
 } from "@/services/interview/setup";
 import { listResumes } from "@/services/resume";
@@ -199,6 +200,7 @@ function Setup({ resumeId }: { resumeId: string }) {
               placeholder="e.g. Backend engineer"
               autoComplete="off"
               required
+              maxLength={MAX_OBJECTIVE_CHARS}
               disabled={submitting}
               error={objective.error}
               {...objective.inputProps}

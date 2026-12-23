@@ -102,8 +102,18 @@ export function formatLabel(value: InterviewFormat): string {
 }
 
 /** The backend requires a non-blank objective (NonBlankText: stripped, min 1). */
+/** The server refuses longer objectives (backend app/core/input_limits.py). */
+export const MAX_OBJECTIVE_CHARS = 300;
+
 export function validateObjective(value: string): string | null {
-  return value.trim().length === 0 ? "Enter the role or topic this interview should focus on." : null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return "Enter the role or topic this interview should focus on.";
+  }
+  if (trimmed.length > MAX_OBJECTIVE_CHARS) {
+    return `Keep the role or topic to ${MAX_OBJECTIVE_CHARS} characters or fewer.`;
+  }
+  return null;
 }
 
 /** Exactly the address the setup page has always navigated to. */

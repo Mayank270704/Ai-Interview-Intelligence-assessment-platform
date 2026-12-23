@@ -151,12 +151,18 @@ def create_resume(
         raise HTTPException(status_code=404, detail="Candidate not found")
     ensure_owner(candidate.owner_user_id, current_user)
 
-    resume = resume_repository.create_resume(
-        session,
-        candidate_id=request.candidate_id,
-        profile=request.profile,
-    )
-    profile = resume_repository.load_candidate_profile(session, resume.id)
+    reservation = usage.reserve_profile(current_user.id)
+    try:
+        resume = resume_repository.create_resume(
+            session,
+            candidate_id=request.candidate_id,
+            profile=request.profile,
+        )
+        profile = resume_repository.load_candidate_profile(session, resume.id)
+    except BaseException:
+        if reservation is not None:
+            reservation.refund()
+        raise
     return ResumeCreateResponse(
         resume_id=resume.id,
         candidate_id=resume.candidate_id,

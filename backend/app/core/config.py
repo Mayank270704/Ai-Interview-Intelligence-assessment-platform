@@ -91,6 +91,11 @@ AI_FEATURES_ENABLED = _env_flag("AI_FEATURES_ENABLED", True)
 USAGE_LIMITS_ENABLED = _env_flag("USAGE_LIMITS_ENABLED", True)
 DAILY_INTERVIEWS_PER_USER = _env_count("DAILY_INTERVIEWS_PER_USER", 3)
 DAILY_UPLOADS_PER_USER = _env_count("DAILY_UPLOADS_PER_USER", 5)
+# Profiles a client sends itself (POST /resumes, or an interview started with an
+# inline profile) and candidates it creates (POST /candidates). The app's own pages
+# use neither, so these only bound direct use of the API.
+DAILY_PROFILES_PER_USER = _env_count("DAILY_PROFILES_PER_USER", 5)
+DAILY_CANDIDATES_PER_USER = _env_count("DAILY_CANDIDATES_PER_USER", 5)
 MAX_ANSWERS_PER_INTERVIEW = max(1, _env_count("MAX_ANSWERS_PER_INTERVIEW", 10))
 # Every Gemini request counts, retries included, across all users. The day follows
 # Google's quota day (midnight Pacific time); per-user limits reset at midnight UTC.

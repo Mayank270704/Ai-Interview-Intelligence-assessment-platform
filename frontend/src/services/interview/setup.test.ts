@@ -11,6 +11,7 @@ import {
   recordingSupport,
   startErrorKind,
   startErrorMessage,
+  MAX_OBJECTIVE_CHARS,
   validateObjective,
 } from "./setup.ts";
 
@@ -35,6 +36,13 @@ test("objective: blank or whitespace-only is rejected, like the backend's NonBla
   assert.ok(validateObjective(""));
   assert.ok(validateObjective("   \n\t "));
   assert.equal(validateObjective("Backend engineer"), null);
+});
+
+test("objective: at most 300 characters, the backend's limit", () => {
+  assert.equal(MAX_OBJECTIVE_CHARS, 300);
+  assert.equal(validateObjective("a".repeat(300)), null);
+  assert.equal(validateObjective(`  ${"a".repeat(300)}  `), null);
+  assert.match(validateObjective("a".repeat(301)) ?? "", /300 characters or fewer/);
 });
 
 test("navigation address is unchanged: /interview/<format>?interviewId=<id>", () => {

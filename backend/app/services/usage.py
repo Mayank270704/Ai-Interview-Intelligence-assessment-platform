@@ -44,7 +44,9 @@ SCOPE_GEMINI_SECOND = "gemini_second"
 SCOPE_GEMINI_MINUTE_LOCK = "gemini_minute_lock"
 SCOPE_INTERVIEWS = "interviews"
 SCOPE_UPLOADS = "uploads"
-DAILY_SCOPES = (SCOPE_GEMINI_CALLS, SCOPE_INTERVIEWS, SCOPE_UPLOADS)
+SCOPE_PROFILES = "profiles"
+SCOPE_CANDIDATES = "candidates"
+DAILY_SCOPES = (SCOPE_GEMINI_CALLS, SCOPE_INTERVIEWS, SCOPE_UPLOADS, SCOPE_PROFILES, SCOPE_CANDIDATES)
 SITE_WIDE = "all"
 GEMINI_QUOTA_ZONE = ZoneInfo("America/Los_Angeles")
 # Share of DAILY_GEMINI_CALLS after which no new upload or interview starts, so
@@ -371,6 +373,23 @@ def reserve_upload(user_id: str) -> Reservation | None:
     return _reserve_for_user(
         SCOPE_UPLOADS, user_id, limit,
         f"You've uploaded {_plural(limit, 'resume')} today, the daily limit.",
+    )
+
+
+def reserve_profile(user_id: str) -> Reservation | None:
+    """A profile the client sends itself: POST /resumes or an interview started with one."""
+    limit = config.DAILY_PROFILES_PER_USER
+    return _reserve_for_user(
+        SCOPE_PROFILES, user_id, limit,
+        f"You've saved {_plural(limit, 'resume profile')} today, the daily limit.",
+    )
+
+
+def reserve_candidate(user_id: str) -> Reservation | None:
+    limit = config.DAILY_CANDIDATES_PER_USER
+    return _reserve_for_user(
+        SCOPE_CANDIDATES, user_id, limit,
+        f"You've created {_plural(limit, 'candidate')} today, the daily limit.",
     )
 
 

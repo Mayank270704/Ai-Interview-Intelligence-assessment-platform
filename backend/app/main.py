@@ -5,6 +5,8 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
@@ -13,12 +15,16 @@ from app.ai.llm.model_check import start_model_check
 from app.api.v1.auth import router as auth_router
 from app.api.v1.candidates import router as candidates_router
 from app.api.v1.health import router as health_router
+from app.api.v1.interviews import MAX_VIDEO_ANSWER_BYTES, MAX_VOICE_ANSWER_BYTES
 from app.api.v1.interviews import router as interviews_router
+from app.api.v1.resumes import MAX_RESUME_UPLOAD_BYTES
 from app.api.v1.resumes import router as resumes_router
 from app.api.v1.usage import router as usage_router
 from app.core import config
 from app.core.config import APP_NAME, CORS_ALLOW_ORIGINS, missing_required_settings
 from app.core.exceptions import UsageRefusal
+from app.core.input_limits import LimitExceeded
+from app.core.request_size import RequestSizeLimitMiddleware, upload_limits
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +62,18 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title=APP_NAME, version="0.1.0", lifespan=lifespan)
+# Added before CORS, so it runs inside it: a 413 still carries the CORS headers the
+# browser needs to read the message.
+app.add_middleware(
+    RequestSizeLimitMiddleware,
+    limit_for=upload_limits(
+        {
+            "/resumes/upload": MAX_RESUME_UPLOAD_BYTES,
+            "/voice-answers": MAX_VOICE_ANSWER_BYTES,
+            "/video-answers": MAX_VIDEO_ANSWER_BYTES,
+        }
+    ),
+)
 # Bearer tokens (not cookies) carry auth, so credentials stay disabled and the
 # origin allowlist is explicit rather than a wildcard.
 app.add_middleware(
@@ -70,6 +88,17 @@ app.include_router(candidates_router, prefix="/api/v1")
 app.include_router(resumes_router, prefix="/api/v1")
 app.include_router(interviews_router, prefix="/api/v1")
 app.include_router(usage_router, prefix="/api/v1")
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """A value over one of the input limits gets its own plain message; any other
+    invalid request gets FastAPI's usual field-by-field 422."""
+    for error in exc.errors():
+        cause = (error.get("ctx") or {}).get("error")
+        if isinstance(cause, LimitExceeded):
+            return JSONResponse(status_code=422, content={"detail": str(cause), "code": "input_limit"})
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.exception_handler(SQLAlchemyError)

@@ -8,6 +8,7 @@ from app.db.database import get_session
 from app.db.repositories import candidate_repository
 from app.db.supabase_auth import AuthenticatedUser
 from app.schemas.candidate import CandidateCreate, CandidateRead
+from app.services import usage
 
 router = APIRouter(prefix="/candidates", tags=["candidates"])
 
@@ -18,13 +19,19 @@ def create_candidate(
     current_user: AuthenticatedUser = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> CandidateRead:
-    candidate = candidate_repository.create_candidate(
-        session,
-        full_name=request.full_name,
-        email=request.email,
-        owner_user_id=current_user.id,
-        ml_training_consent=request.ml_training_consent,
-    )
+    reservation = usage.reserve_candidate(current_user.id)
+    try:
+        candidate = candidate_repository.create_candidate(
+            session,
+            full_name=request.full_name,
+            email=request.email,
+            owner_user_id=current_user.id,
+            ml_training_consent=request.ml_training_consent,
+        )
+    except BaseException:
+        if reservation is not None:
+            reservation.refund()
+        raise
     return CandidateRead(
         id=candidate.id,
         full_name=candidate.full_name,

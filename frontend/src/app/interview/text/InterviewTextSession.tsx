@@ -27,7 +27,13 @@ import {
   shouldOfferToFinish,
 } from "@/services/interview/progress";
 import { difficultyLabel } from "@/services/interview/setup";
-import { countWords, isSubmitShortcut, submitErrorAdvice } from "@/services/interview/text-session";
+import {
+  MAX_ANSWER_CHARS,
+  answerLengthNote,
+  countWords,
+  isSubmitShortcut,
+  submitErrorAdvice,
+} from "@/services/interview/text-session";
 
 import styles from "./text-session.module.css";
 
@@ -259,6 +265,7 @@ function Session({ interviewId }: { interviewId: string }) {
   /* --- Interview workspace ----------------------------------------------- */
 
   const words = countWords(answer);
+  const lengthNote = answerLengthNote(answer);
   const lastQuestion = !completed && isLastQuestion(turnNumber, maxAnswers);
   const difficultyChanged = difficultyBefore !== null && difficulty !== null && difficultyBefore !== difficulty;
 
@@ -359,6 +366,7 @@ function Session({ interviewId }: { interviewId: string }) {
                 label="Your answer"
                 hint="Answer as you would out loud: explain your reasoning and the trade-offs you weighed."
                 rows={10}
+                maxLength={MAX_ANSWER_CHARS}
                 value={answer}
                 onChange={(event) => updateAnswer(event.target.value)}
                 onKeyDown={(event) => {
@@ -408,6 +416,7 @@ function Session({ interviewId }: { interviewId: string }) {
                 <div className={styles.status}>
                   <p className={styles.count}>
                     {words} {words === 1 ? "word" : "words"}
+                    {lengthNote && ` · ${lengthNote}`}
                   </p>
                   <p className={styles.shortcut}>Ctrl+Enter (⌘+Enter on Mac) submits</p>
                 </div>

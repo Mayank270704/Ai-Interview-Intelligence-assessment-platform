@@ -91,6 +91,17 @@ export function isSubmitShortcut(event: { key: string; ctrlKey: boolean; metaKey
   return event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing;
 }
 
+/** The server refuses longer answers (backend app/core/input_limits.py). */
+export const MAX_ANSWER_CHARS = 8_000;
+
+/** "1,234 / 8,000 characters" once an answer is near the limit, else null. */
+export function answerLengthNote(text: string, limit = MAX_ANSWER_CHARS): string | null {
+  if (text.length < limit * 0.9) {
+    return null;
+  }
+  return `${text.length.toLocaleString("en-US")} / ${limit.toLocaleString("en-US")} characters`;
+}
+
 export function countWords(text: string): number {
   const trimmed = text.trim();
   return trimmed ? trimmed.split(/\s+/).length : 0;

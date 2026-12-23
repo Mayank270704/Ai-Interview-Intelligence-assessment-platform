@@ -3,8 +3,9 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
+from app.core.input_limits import MAX_ANSWER_CHARS, MAX_OBJECTIVE_CHARS, check_profile, check_text
 from app.schemas.answer import AnswerAnalysis
 from app.schemas.evaluation import AnswerEvaluation
 from app.schemas.interview_decision import InterviewDecision
@@ -19,12 +20,19 @@ InterviewStatus = Literal["created", "in_progress", "completed"]
 # a service that would either raise or spend a model call analysing nothing.
 NonBlankText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
+ObjectiveText = Annotated[
+    NonBlankText, AfterValidator(lambda value: check_text(value, MAX_OBJECTIVE_CHARS, "The interview objective"))
+]
+AnswerText = Annotated[NonBlankText, AfterValidator(lambda value: check_text(value, MAX_ANSWER_CHARS, "An answer"))]
+# A profile sent by the client (not one the AI model produced): size-checked.
+ClientProfile = Annotated[CandidateProfile, AfterValidator(check_profile)]
+
 
 class ResumeCreateRequest(BaseModel):
     """Request body for storing a processed resume."""
 
     candidate_id: str
-    profile: CandidateProfile
+    profile: ClientProfile
 
 
 class ResumeCreateResponse(BaseModel):
@@ -76,11 +84,11 @@ class ResumeDeletionResponse(BaseModel):
 class InterviewStartRequest(BaseModel):
     """Request body for starting a persisted interview."""
 
-    objective: NonBlankText
+    objective: ObjectiveText
     difficulty: QuestionDifficulty = "medium"
     candidate_id: str | None = None
     resume_id: str | None = None
-    candidate_profile: CandidateProfile | None = None
+    candidate_profile: ClientProfile | None = None
 
 
 class InterviewQuestionResponse(BaseModel):
@@ -100,7 +108,7 @@ class InterviewAnswerRequest(BaseModel):
     """Request body for submitting an interview answer."""
 
     turn_id: str
-    answer: NonBlankText
+    answer: AnswerText
 
 
 class AnsweredTurnResponse(BaseModel):

@@ -109,7 +109,13 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
+/** A field, list or request over the server's size limits; its detail says which. */
+export const INPUT_LIMIT_CODE = "input_limit";
+
 function friendlyMessage(status: number, detail: string | undefined, body: ErrorBody = {}): string {
+  if (body.code === INPUT_LIMIT_CODE && detail) {
+    return detail;
+  }
   const usage = usageRefusalMessage(body);
   if (usage && (status === 429 || status === 503)) {
     return usage;

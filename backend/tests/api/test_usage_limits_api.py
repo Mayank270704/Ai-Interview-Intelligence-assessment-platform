@@ -432,3 +432,97 @@ def test_usage_status_reports_what_is_left(client, mocked_ai, monkeypatch):
 def test_usage_status_requires_sign_in(api_session):
     with TestClient(app) as anonymous:
         assert anonymous.get("/api/v1/usage").status_code == 401
+
+
+# --- profiles and candidates a client sends itself --------------------------------
+
+
+def _candidate(client: TestClient):
+    return client.post("/api/v1/candidates", json={"full_name": "Jane Doe", "email": "jane@example.com"})
+
+
+def _save_profile(client: TestClient, candidate_id: str):
+    return client.post(
+        "/api/v1/resumes", json={"candidate_id": candidate_id, "profile": _profile().model_dump(mode="json")}
+    )
+
+
+def test_the_daily_candidate_limit_returns_429(client, monkeypatch):
+    monkeypatch.setattr(config, "DAILY_CANDIDATES_PER_USER", 1)
+    assert _candidate(client).status_code == 200
+
+    refused = _candidate(client)
+    assert refused.status_code == 429
+    assert refused.json()["code"] == "daily_candidates_limit"
+    assert refused.json()["detail"] == "You've created 1 candidate today, the daily limit."
+    assert refused.json()["reset_at"].endswith("Z")
+
+
+def test_a_candidate_that_fails_to_save_is_handed_back(client, monkeypatch):
+    from app.db.repositories import candidate_repository
+
+    monkeypatch.setattr(candidate_repository, "create_candidate", MagicMock(side_effect=RuntimeError("db")))
+    with pytest.raises(RuntimeError):
+        _candidate(client)
+    assert _used(usage.SCOPE_CANDIDATES) == 0
+
+
+def test_the_daily_profile_limit_covers_post_resumes(client, monkeypatch):
+    monkeypatch.setattr(config, "DAILY_PROFILES_PER_USER", 1)
+    candidate_id = _candidate(client).json()["id"]
+    assert _save_profile(client, candidate_id).status_code == 200
+
+    refused = _save_profile(client, candidate_id)
+    assert refused.status_code == 429
+    assert refused.json()["code"] == "daily_profiles_limit"
+    assert refused.json()["detail"] == "You've saved 1 resume profile today, the daily limit."
+
+
+def test_a_profile_for_an_unknown_candidate_is_not_counted(client):
+    assert _save_profile(client, "does-not-exist").status_code == 404
+    assert _used(usage.SCOPE_PROFILES) == 0
+
+
+def test_a_profile_that_fails_to_save_is_handed_back(client, monkeypatch):
+    from app.db.repositories import resume_repository
+
+    candidate_id = _candidate(client).json()["id"]
+    monkeypatch.setattr(resume_repository, "create_resume", MagicMock(side_effect=RuntimeError("db")))
+    with pytest.raises(RuntimeError):
+        _save_profile(client, candidate_id)
+    assert _used(usage.SCOPE_PROFILES) == 0
+
+
+def test_an_interview_with_an_inline_profile_counts_as_a_saved_profile(client, mocked_ai, monkeypatch):
+    monkeypatch.setattr(config, "DAILY_PROFILES_PER_USER", 1)
+    assert _start(client).status_code == 200
+    assert _used(usage.SCOPE_PROFILES) == 1
+
+    refused = _start(client)
+    assert refused.status_code == 429
+    assert refused.json()["code"] == "daily_profiles_limit"
+    assert _used(usage.SCOPE_INTERVIEWS) == 1  # the refused start used no interview
+
+
+def test_an_inline_profile_interview_that_fails_hands_the_profile_back(client, mocked_ai, api_session):
+    mocked_ai.side_effect = ValueError("model returned nothing")
+    assert _start(client).status_code == 502
+    assert _used(usage.SCOPE_PROFILES) == 0
+    assert api_session.query(Resume).count() == 0
+
+
+def test_an_interview_over_the_interview_limit_hands_the_profile_back(client, mocked_ai, monkeypatch):
+    monkeypatch.setattr(config, "DAILY_INTERVIEWS_PER_USER", 0)
+    assert _start(client).status_code == 429
+    assert _used(usage.SCOPE_PROFILES) == 0
+
+
+def test_an_interview_from_a_stored_resume_is_not_a_new_profile(client, mocked_ai, monkeypatch):
+    candidate_id = _candidate(client).json()["id"]
+    resume_id = _save_profile(client, candidate_id).json()["resume_id"]
+    assert _used(usage.SCOPE_PROFILES) == 1
+    started = client.post(
+        "/api/v1/interviews", json={"resume_id": resume_id, "objective": "Machine Learning", "difficulty": "medium"}
+    )
+    assert started.status_code == 200
+    assert _used(usage.SCOPE_PROFILES) == 1

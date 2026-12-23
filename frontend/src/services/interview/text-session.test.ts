@@ -1,7 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { countWords, isSubmitShortcut, submitErrorAdvice } from "./text-session.ts";
+import { MAX_ANSWER_CHARS, answerLengthNote, countWords, isSubmitShortcut, submitErrorAdvice } from "./text-session.ts";
+
+test("answers are capped at the backend's 8,000 characters, with a count shown near the limit", () => {
+  assert.equal(MAX_ANSWER_CHARS, 8_000);
+  assert.equal(answerLengthNote("a".repeat(7_199)), null);
+  assert.equal(answerLengthNote("a".repeat(7_200)), "7,200 / 8,000 characters");
+  assert.equal(answerLengthNote("a".repeat(8_000)), "8,000 / 8,000 characters");
+});
+
+test("an answer the server refuses as too long keeps the text and shows the server's reason", () => {
+  const advice = submitErrorAdvice(422, "An answer can be at most 8,000 characters; this one has 9,000.");
+  assert.equal(advice.recovery, "resubmit");
+  assert.match(advice.message, /at most 8,000 characters/);
+  assert.match(advice.message, /still here/);
+});
 
 test("502: nothing was saved, so the same answer is submitted again", () => {
   const advice = submitErrorAdvice(502, "The AI service didn't respond in time. Please try again in a moment.");
