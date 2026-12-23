@@ -49,6 +49,10 @@ test("every page gets the CSP, nosniff, Referrer-Policy, Permissions-Policy and 
   assert.match(permissions, /(^|, )camera=\(self\)(,|$)/);
   assert.match(permissions, /(^|, )microphone=\(self\)(,|$)/);
   assert.match(permissions, /(^|, )geolocation=\(\)(,|$)/);
+  // Edge logs "Unrecognized feature" for these on every page.
+  for (const unknown of ["browsing-topics", "interest-cohort"]) {
+    assert.ok(!permissions.includes(unknown), unknown);
+  }
   assert.equal(directives(headers.get("Content-Security-Policy") ?? "").get("frame-ancestors")?.join(" "), "'none'");
 });
 

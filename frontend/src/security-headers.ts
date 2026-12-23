@@ -48,6 +48,7 @@ export function securityHeaders(options: { apiUrl: string; isDev: boolean }): He
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     // Microphone and camera only for this site's own interview rooms; nothing else.
+    // Only features current browsers recognise: an unknown one logs a console error.
     {
       key: "Permissions-Policy",
       value: [
@@ -59,7 +60,6 @@ export function securityHeaders(options: { apiUrl: string; isDev: boolean }): He
         "accelerometer=()",
         "gyroscope=()",
         "magnetometer=()",
-        "browsing-topics=()",
       ].join(", "),
     },
     // For browsers that predate frame-ancestors.
