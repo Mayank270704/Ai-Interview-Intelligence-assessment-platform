@@ -9,6 +9,8 @@ import { ProfilePreview } from "@/components/resume/ProfilePreview";
 import { ResumeDropzone } from "@/components/resume/ResumeDropzone";
 import styles from "@/components/resume/resume.module.css";
 import { Button, ButtonLink, FlowSteps, Icon, Notice } from "@/components/ui";
+import PrivacyNotice from "@/components/usage/PrivacyNotice";
+import UsageNote from "@/components/usage/UsageNote";
 import { useAuth } from "@/context/AuthContext";
 import type { ResumeUploadResponse } from "@/services/api/types";
 import { uploadResume } from "@/services/resume";
@@ -210,7 +212,9 @@ function ResumeUpload() {
       )}
 
       {(phase.kind === "idle" || phase.kind === "error") && (
-        <div className={pageStyles.block}>
+        <div className={`${pageStyles.block} ${pageStyles.stack}`}>
+          <PrivacyNotice />
+          <UsageNote kind="uploads" />
           <ResumeDropzone onSelect={handleSelect} onReject={fail} />
         </div>
       )}

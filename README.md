@@ -130,6 +130,31 @@ its header layout, so set it from evidence:
    `TRUSTED_PROXY_HOPS` by one and repeat.
 5. Set `CLIENT_IP_DIAGNOSTICS=false` (or remove it) and redeploy.
 
+### Usage limits
+
+Limits are counted in the `usage_counters` table (migration 0009), so they survive
+restarts and hold across server processes. Each count is one atomic
+`INSERT ... ON CONFLICT DO UPDATE ... WHERE count < limit`, so simultaneous
+requests cannot both take the last unit.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `AI_FEATURES_ENABLED` | `true` | `false` pauses every Gemini feature (uploads, interviews, voice, summaries). Past results and the public sample keep working. |
+| `USAGE_LIMITS_ENABLED` | `true` | `false` turns off the daily counters (not the switch above or the answer cap). |
+| `DAILY_INTERVIEWS_PER_USER` | `3` | New interviews per user per UTC day. |
+| `DAILY_UPLOADS_PER_USER` | `5` | Resume uploads per user per UTC day. |
+| `MAX_ANSWERS_PER_INTERVIEW` | `10` | Answers one interview accepts. |
+| `DAILY_GEMINI_CALLS` | `400` | Gemini requests per day across all users, every attempt and retry counted. The day ends at midnight Pacific time, when Google resets its quota. At 80% no new upload or interview starts, so interviews in progress can finish. |
+| `GEMINI_CALLS_PER_MINUTE` | `12` | Gemini requests per minute across all users. The minute is split into short windows, so no 60 seconds exceed this by more than one window's share (14 at the default). A request that finds them full waits up to 20 seconds; the browser then retries by itself and shows "Lots of people are interviewing right now". |
+
+A refused request gets `429` (a limit) or `503` (AI paused, or the counter could not
+be read) with `{"detail", "code", "reset_at"}`; `reset_at` is a UTC instant that the
+frontend shows in the visitor's local time. If the counter cannot be read, the Gemini
+call is refused rather than run unmetered. A count is handed back only when the
+failure was on our side (storage, database, Gemini unreachable); an unreadable PDF,
+or one Gemini refuses on content grounds, stays counted. Deleting data never hands
+counts back.
+
 ### Frontend
 
 ```powershell

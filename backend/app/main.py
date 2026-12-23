@@ -1,6 +1,8 @@
 import logging
+import math
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,8 +14,10 @@ from app.api.v1.candidates import router as candidates_router
 from app.api.v1.health import router as health_router
 from app.api.v1.interviews import router as interviews_router
 from app.api.v1.resumes import router as resumes_router
+from app.api.v1.usage import router as usage_router
 from app.core import config
 from app.core.config import APP_NAME, CORS_ALLOW_ORIGINS, missing_required_settings
+from app.core.exceptions import UsageRefusal
 
 logger = logging.getLogger(__name__)
 
@@ -57,9 +61,29 @@ app.include_router(auth_router, prefix="/api/v1")
 app.include_router(candidates_router, prefix="/api/v1")
 app.include_router(resumes_router, prefix="/api/v1")
 app.include_router(interviews_router, prefix="/api/v1")
+app.include_router(usage_router, prefix="/api/v1")
 
 
 @app.exception_handler(SQLAlchemyError)
 def handle_database_error(request: Request, exc: SQLAlchemyError) -> JSONResponse:
     logger.error("Database error while handling %s %s", request.method, request.url.path)
     return JSONResponse(status_code=503, content={"detail": "Database is unavailable"})
+
+
+def _utc_timestamp(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+@app.exception_handler(UsageRefusal)
+def handle_usage_refusal(request: Request, exc: UsageRefusal) -> JSONResponse:
+    """A usage rule refused the request: say which, and when it can be tried again.
+
+    reset_at is a UTC instant; the frontend shows it in the visitor's own time zone.
+    """
+    content: dict = {"detail": exc.message, "code": exc.code}
+    headers: dict[str, str] = {}
+    if exc.reset_at is not None:
+        content["reset_at"] = _utc_timestamp(exc.reset_at)
+        wait = (exc.reset_at - datetime.now(timezone.utc)).total_seconds()
+        headers["Retry-After"] = str(max(1, math.ceil(wait)))
+    return JSONResponse(status_code=exc.status_code, content=content, headers=headers)

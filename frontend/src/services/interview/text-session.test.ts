@@ -72,3 +72,11 @@ test("word count ignores surrounding and repeated whitespace", () => {
   assert.equal(countWords("One"), 1);
   assert.equal(countWords("  A hybrid   index\ntrades recall\tfor speed.  "), 7);
 });
+
+test("a usage refusal keeps the answer and points to finishing the interview", () => {
+  const advice = submitErrorAdvice(429, "This site has used all of today's AI requests. You can try again tomorrow at 5:30 AM.");
+  assert.equal(advice.recovery, "resubmit");
+  assert.match(advice.message, /^This site has used all of today's AI requests\. You can try again tomorrow at 5:30 AM\. Your answer is still here\./);
+  assert.match(advice.message, /finish the interview now to get a report/);
+  assert.equal(submitErrorAdvice(503, "AI features are paused on this site right now.").recovery, "resubmit");
+});

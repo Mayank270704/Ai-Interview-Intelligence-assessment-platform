@@ -1,0 +1,49 @@
+/* Usage notes and the "busy" banner. */
+
+.note {
+  margin: 0;
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+
+.privacy {
+  margin: 0;
+  max-width: var(--measure);
+  color: var(--slate);
+  font-size: var(--text-sm);
+}
+
+.privacy strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Sits above the page bottom while a request waits for AI capacity. */
+.busy {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-5);
+  z-index: var(--z-overlay);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--gutter));
+  padding: var(--space-3) var(--space-4);
+  transform: translateX(-50%);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--text-sm);
+}
+
+.busy p {
+  margin: 0;
+}
+
+@media print {
+  .busy {
+    display: none;
+  }
+}

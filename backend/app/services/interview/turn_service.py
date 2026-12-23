@@ -76,6 +76,11 @@ class InterviewTurnService:
         """Identifier of the persisted turn currently awaiting an answer."""
         return self._current_turn.id if self._current_turn is not None else None
 
+    @property
+    def current_turn_number(self) -> int | None:
+        """1-based position of the turn currently awaiting an answer."""
+        return self._current_turn.turn_number if self._current_turn is not None else None
+
     def start_interview(
         self, retrieved_knowledge: list[RetrievedKnowledge] | None = None
     ) -> GeneratedQuestion:

@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from app.ai.llm.client import LLMClient
+from app.core.exceptions import UsageRefusal
 from app.schemas.answer import AnswerAnalysis
 from app.schemas.evaluation import AnswerEvaluation
 from app.schemas.interview_decision import InterviewDecision
@@ -163,5 +164,7 @@ Return valid JSON matching the InterviewDecision schema.
         try:
             decision = self.llm_client.generate_structured(prompt, InterviewDecision)
             return decision
+        except UsageRefusal:
+            raise
         except Exception as exc:
             raise ValueError(f"Failed to reason about next action: {exc}") from exc

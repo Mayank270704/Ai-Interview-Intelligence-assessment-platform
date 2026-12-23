@@ -237,3 +237,17 @@ export interface VoiceAnswerResponse extends InterviewAnswerResponse {
 export interface VideoAnswerResponse extends InterviewAnswerResponse {
   transcribed_answer: string;
 }
+
+/** GET /usage: what the signed-in user can still start today. Times are UTC instants. */
+export interface UsageStatus {
+  ai_enabled: boolean;
+  limits_enabled: boolean;
+  new_work_open: boolean;
+  interviews_used: number;
+  interviews_limit: number;
+  uploads_used: number;
+  uploads_limit: number;
+  max_answers_per_interview: number;
+  user_reset_at: string;
+  ai_reset_at: string;
+}

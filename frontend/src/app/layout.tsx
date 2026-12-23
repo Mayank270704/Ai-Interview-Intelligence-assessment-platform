@@ -4,6 +4,7 @@ import { Instrument_Sans, Newsreader } from "next/font/google";
 import RouteFocus from "@/components/shell/RouteFocus";
 import { CONTENT_ID } from "@/components/shell/routes";
 import SiteHeader from "@/components/SiteHeader";
+import AiBusyNotice from "@/components/usage/AiBusyNotice";
 import { AuthProvider } from "@/context/AuthContext";
 
 import "./globals.css";
@@ -58,6 +59,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             {children}
           </div>
           <RouteFocus />
+          <AiBusyNotice />
         </AuthProvider>
       </body>
     </html>

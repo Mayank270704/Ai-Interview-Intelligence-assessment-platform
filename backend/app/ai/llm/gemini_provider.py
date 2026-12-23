@@ -12,6 +12,8 @@ from pydantic import BaseModel
 
 from app.ai.llm.provider import LLMProvider
 from app.core.config import GEMINI_THINKING_LEVEL, GEMINI_TIMEOUT_SECONDS
+from app.core.exceptions import UsageRefusal
+from app.services import usage
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,23 @@ class LLMUnavailableError(RuntimeError):
     Distinct from a malformed or unparseable response, so a caller can tell an
     upstream outage apart from a bug in its own prompt or schema.
     """
+
+
+class ContentBlockedError(LLMUnavailableError):
+    """Gemini answered, but refused this input on content grounds (a safety block).
+
+    Unlike an outage, the input itself caused this, and retrying it will not help.
+    """
+
+
+# Finish or block reasons that mean the input's content was refused.
+_CONTENT_BLOCK_MARKERS = ("SAFETY", "PROHIBITED", "BLOCKLIST", "SPII")
+
+
+def _blocked_by_content(response) -> bool:
+    feedback = getattr(response, "prompt_feedback", None)
+    reasons = [str(getattr(feedback, "block_reason", "") or ""), _finish_reason(response)]
+    return any(marker in reason.upper() for reason in reasons for marker in _CONTENT_BLOCK_MARKERS)
 
 
 @lru_cache(maxsize=4)
@@ -164,9 +183,14 @@ def call_with_retry(operation, description: str):
     sleep that would push the sequence past GEMINI_TIMEOUT_SECONDS. When the
     remaining budget cannot cover the wait, the error is raised immediately
     rather than slept on and raised anyway.
+
+    Every attempt, retries included, is first counted against the site-wide
+    Gemini limits (usage.reserve_gemini_call); a refusal there raises
+    UsageRefusal and the request is not sent.
     """
     deadline = time.monotonic() + GEMINI_TIMEOUT_SECONDS
     for attempt in range(1, MAX_ATTEMPTS + 1):
+        usage.reserve_gemini_call(description)
         try:
             return operation()
         except Exception as exc:
@@ -248,6 +272,8 @@ class GeminiProvider(LLMProvider):
                 "Gemini generation",
             )
             return response.text
+        except UsageRefusal:
+            raise
         except Exception as e:
             raise LLMUnavailableError(f"Gemini generation failed: {str(e)}")
 
@@ -279,6 +305,8 @@ class GeminiProvider(LLMProvider):
                 ),
                 f"Gemini structured generation ({response_model.__name__})",
             )
+        except UsageRefusal:
+            raise
         except Exception as e:
             raise LLMUnavailableError(f"Gemini structured generation failed: {str(e)}")
 
@@ -286,6 +314,11 @@ class GeminiProvider(LLMProvider):
         # filter carries no text; that is an empty answer, not a parse failure.
         response_text = response.text
         if not response_text:
+            if _blocked_by_content(response):
+                raise ContentBlockedError(
+                    f"Gemini refused the input for {response_model.__name__} "
+                    f"(finish reason: {_finish_reason(response)})"
+                )
             raise LLMUnavailableError(
                 f"Gemini returned no content for {response_model.__name__} "
                 f"(finish reason: {_finish_reason(response)})"

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.ai.llm.client import LLMClient
+from app.core.exceptions import UsageRefusal
 from app.schemas.evaluation import AnswerEvaluation
 from app.schemas.interview_decision import InterviewDecision
 from app.schemas.knowledge import RetrievedKnowledge
@@ -270,6 +271,8 @@ Return valid JSON matching the GeneratedQuestion schema.
 
         try:
             generated = self.llm_client.generate_structured(prompt, GeneratedQuestion)
+        except UsageRefusal:
+            raise
         except Exception as exc:
             raise ValueError(f"Failed to generate question: {exc}") from exc
 

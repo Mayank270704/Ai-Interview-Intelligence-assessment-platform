@@ -16,6 +16,7 @@ import {
   SegmentedControl,
   TextField,
 } from "@/components/ui";
+import UsageNote from "@/components/usage/UsageNote";
 import { useAuth } from "@/context/AuthContext";
 import { useValidatedField } from "@/hooks/useValidatedField";
 import type { QuestionDifficulty } from "@/services/api/types";
@@ -273,6 +274,8 @@ function Setup({ resumeId }: { resumeId: string }) {
               {failure.message}
             </Notice>
           )}
+
+          <UsageNote kind="interviews" />
 
           <Button type="submit" block loading={submitting}>
             {submitting ? "Starting interview…" : failure?.kind === "retryable" ? "Try again" : "Start interview"}

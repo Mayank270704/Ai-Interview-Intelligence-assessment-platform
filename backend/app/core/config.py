@@ -67,6 +67,37 @@ TRUSTED_PROXY_HOPS = max(0, int(os.getenv("TRUSTED_PROXY_HOPS", "0") or 0))
 CLIENT_IP_DIAGNOSTICS = os.getenv("CLIENT_IP_DIAGNOSTICS", "").strip().lower() in {"1", "true", "yes"}
 
 
+def _env_flag(name: str, default: bool) -> bool:
+    value = os.getenv(name, "").strip().lower()
+    if not value:
+        return default
+    return value in {"1", "true", "yes", "on"}
+
+
+def _env_count(name: str, default: int) -> int:
+    value = os.getenv(name, "").strip()
+    return max(0, int(value)) if value else default
+
+
+# Usage limits. Counts are kept per UTC day in the usage_counters table, so they
+# survive restarts and hold across server processes.
+# AI_FEATURES_ENABLED=false pauses every Gemini call (uploads, interviews, voice,
+# summaries); pages that only read stored data, and the public sample, keep working.
+AI_FEATURES_ENABLED = _env_flag("AI_FEATURES_ENABLED", True)
+# USAGE_LIMITS_ENABLED=false turns off the daily counters below. It does not
+# lift AI_FEATURES_ENABLED or MAX_ANSWERS_PER_INTERVIEW.
+USAGE_LIMITS_ENABLED = _env_flag("USAGE_LIMITS_ENABLED", True)
+DAILY_INTERVIEWS_PER_USER = _env_count("DAILY_INTERVIEWS_PER_USER", 3)
+DAILY_UPLOADS_PER_USER = _env_count("DAILY_UPLOADS_PER_USER", 5)
+MAX_ANSWERS_PER_INTERVIEW = max(1, _env_count("MAX_ANSWERS_PER_INTERVIEW", 10))
+# Every Gemini request counts, retries included, across all users. The day follows
+# Google's quota day (midnight Pacific time); per-user limits reset at midnight UTC.
+DAILY_GEMINI_CALLS = _env_count("DAILY_GEMINI_CALLS", 400)
+# Site-wide Gemini requests per minute. When they are used up a request waits
+# briefly for room rather than failing.
+GEMINI_CALLS_PER_MINUTE = max(1, _env_count("GEMINI_CALLS_PER_MINUTE", 12))
+
+
 def validate_llm_config() -> None:
     """Validate LLM settings at the LLM boundary."""
     if LLM_PROVIDER == "gemini" and not GEMINI_API_KEY:

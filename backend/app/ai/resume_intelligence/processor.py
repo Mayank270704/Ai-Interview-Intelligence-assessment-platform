@@ -5,6 +5,7 @@ from app.ai.resume_intelligence.pdf_processor import (
     extract_text_from_pdf,
     clean_resume_text,
 )
+from app.core.exceptions import UsageRefusal
 from app.schemas.resume import CandidateProfile
 
 
@@ -49,8 +50,10 @@ class ResumeProcessor:
                 prompt, CandidateProfile
             )
             return candidate_profile
+        except UsageRefusal:
+            raise
         except Exception as e:
-            raise ValueError(f"Failed to analyze resume: {str(e)}")
+            raise ValueError(f"Failed to analyze resume: {str(e)}") from e
 
     @staticmethod
     def _build_analysis_prompt(cleaned_text: str) -> str:

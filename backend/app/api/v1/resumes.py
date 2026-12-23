@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.ai.ats.scorer import InvalidJobDescriptionError, score_resume
+from app.ai.llm.gemini_provider import ContentBlockedError
 from app.ai.resume_intelligence.pdf_processor import PDFExtractionError
 from app.ai.resume_intelligence.processor import ResumeProcessor
 from app.core.security import ensure_owner, get_current_user
@@ -20,6 +21,7 @@ from app.schemas.interview import (
     ResumeCreateResponse,
     ResumeUploadResponse,
 )
+from app.services import usage
 
 logger = logging.getLogger(__name__)
 
@@ -89,14 +91,55 @@ def upload_resume(
             status_code=503, detail="Resume storage is not configured on this server"
         )
 
+    # Counted once the file is known to be a PDF we can store. A failure on our
+    # side (storage, database, Gemini unreachable, a usage refusal) hands the
+    # upload back; a failure the file itself caused keeps it counted.
+    usage.ensure_new_work_open()
+    reservation = usage.reserve_upload(current_user.id)
+    try:
+        return _analyze_and_store(session, current_user, candidate_id, pdf_bytes)
+    except _FileRejected:
+        raise
+    except BaseException:
+        if reservation is not None:
+            reservation.refund()
+        raise
+
+
+class _FileRejected(HTTPException):
+    """The uploaded file itself could not be used, so its upload stays counted."""
+
+
+def _caused_by(exc: BaseException, kind: type[BaseException]) -> bool:
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        if isinstance(current, kind):
+            return True
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return False
+
+
+def _analyze_and_store(
+    session: Session,
+    current_user: AuthenticatedUser,
+    candidate_id: str | None,
+    pdf_bytes: bytes,
+) -> ResumeUploadResponse:
     try:
         profile = ResumeProcessor().process_resume(pdf_bytes)
     except PDFExtractionError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise _FileRejected(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:
         # The provider's own message can carry upstream detail the caller has no
         # use for, so it goes to the server log and the caller gets the status.
         logger.warning("Resume analysis failed: %s", exc)
+        if _caused_by(exc, ContentBlockedError):
+            raise _FileRejected(
+                status_code=422,
+                detail="This file's content couldn't be analyzed. Please upload a standard resume.",
+            ) from exc
         raise HTTPException(
             status_code=502, detail="Could not analyze the resume right now"
         ) from exc

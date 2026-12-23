@@ -6,6 +6,7 @@ from typing import Any
 from app.ai.knowledge_intelligence.claims import reconcile_claim_relationships
 from app.ai.knowledge_intelligence.concepts import reconcile_analysis_concepts
 from app.ai.llm.client import LLMClient
+from app.core.exceptions import UsageRefusal
 from app.schemas.answer import AnswerAnalysis
 from app.schemas.resume import CandidateProfile
 
@@ -163,6 +164,8 @@ Return valid JSON matching the AnswerAnalysis schema.
 
         try:
             analysis = self.llm_client.generate_structured(prompt, AnswerAnalysis)
+        except UsageRefusal:
+            raise
         except Exception as exc:
             raise ValueError(f"Failed to analyze answer: {exc}") from exc
         return reconcile_claim_relationships(reconcile_analysis_concepts(analysis, known_concepts or []))

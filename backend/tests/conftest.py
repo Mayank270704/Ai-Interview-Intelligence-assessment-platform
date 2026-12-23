@@ -50,3 +50,38 @@ def reset_gemini_clients():
     shared_client.cache_clear()
     yield
     shared_client.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def usage_counters(monkeypatch):
+    """Give every test its own empty usage counter database, with roomy limits.
+
+    Every Gemini call (even a mocked one) is counted before it is made, and a
+    counter that cannot be read refuses the call. Pointing the counters at a fresh
+    in-memory database keeps that rule intact without touching any real database,
+    and keeps one test's counts from leaking into the next. Tests about the limits
+    themselves lower them with monkeypatch.
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from app.core import config
+    from app.db.models.usage import UsageCounter
+    from app.services import usage
+
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    UsageCounter.__table__.create(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(config, "AI_FEATURES_ENABLED", True)
+    monkeypatch.setattr(config, "USAGE_LIMITS_ENABLED", True)
+    monkeypatch.setattr(config, "DAILY_GEMINI_CALLS", 100_000)
+    monkeypatch.setattr(config, "GEMINI_CALLS_PER_MINUTE", 100_000)
+    monkeypatch.setattr(config, "DAILY_INTERVIEWS_PER_USER", 1_000)
+    monkeypatch.setattr(config, "DAILY_UPLOADS_PER_USER", 1_000)
+    usage.use_session_factory(factory)
+    yield factory
+    usage.use_session_factory(None)
+    engine.dispose()

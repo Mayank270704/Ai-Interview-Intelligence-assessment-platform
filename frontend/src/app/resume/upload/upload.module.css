@@ -20,6 +20,12 @@
   width: 100%;
 }
 
+/* Privacy note, today's allowance and the drop area, in one column. */
+.stack {
+  display: grid;
+  gap: var(--space-4);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

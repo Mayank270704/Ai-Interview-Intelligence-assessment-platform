@@ -9,6 +9,9 @@
  *   answered", which then leads to a reload.
  * - 409 (turn already answered, interview completed, turn not current), 404 and
  *   400: the page's view of the interview is out of date; reload it.
+ * - 429 / 503 (a usage limit, busy AI, or AI paused): refused before anything
+ *   was saved. The answer stays in the box; the interview can still be finished
+ *   for a report on the answers so far.
  */
 
 export type SubmitRecovery = "resubmit" | "reload";
@@ -59,6 +62,13 @@ export function submitErrorAdvice(status: number | null, detail: string | null):
       recovery: "resubmit",
       title: "Your answer wasn't processed",
       message: "The interviewer couldn't process it right now, and nothing was saved. Your answer is still here; submit it again.",
+    };
+  }
+  if (status === 429 || status === 503) {
+    return {
+      recovery: "resubmit",
+      title: "Your answer wasn't sent",
+      message: `${detail ?? "The AI service can't take answers right now."} Your answer is still here. You can also finish the interview now to get a report on the answers so far.`,
     };
   }
   if (status === 0) {

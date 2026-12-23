@@ -1,3 +1,5 @@
+import { AI_BUSY_CODE, usageRefusalMessage, type UsageRefusal } from "./usage-messages.ts";
+
 export const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
 
 const TOKEN_STORAGE_KEY = "aii.access_token";
@@ -6,11 +8,56 @@ let accessToken: string | null = null;
 
 export class ApiError extends Error {
   status: number;
+  /** Machine-readable reason for a usage refusal (e.g. "daily_interviews_limit"). */
+  code?: string;
+  /** When a usage limit resets, as sent by the API (a UTC instant). */
+  resetAt?: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, details: { code?: string; resetAt?: string } = {}) {
     super(message);
     this.status = status;
+    this.code = details.code;
+    this.resetAt = details.resetAt;
   }
+}
+
+/*
+ * When Gemini's per-minute allowance is full the API queues the request briefly and,
+ * if it is still full, answers 429 "ai_busy". The client then waits and tries again
+ * by itself, telling any listener so the page can say what is happening, and only
+ * reports a failure if the queue stays full. A refused request changed nothing on
+ * the server, so sending it again is safe.
+ */
+export const busyRetryPolicy = {
+  retries: 2,
+  maxWaitMs: 15_000,
+  sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+};
+
+type BusyListener = (waiting: boolean) => void;
+const busyListeners = new Set<BusyListener>();
+
+/** Be told when a request starts and stops waiting for AI capacity. Returns an unsubscribe. */
+export function onAiBusy(listener: BusyListener): () => void {
+  busyListeners.add(listener);
+  return () => {
+    busyListeners.delete(listener);
+  };
+}
+
+function notifyBusy(waiting: boolean): void {
+  for (const listener of busyListeners) {
+    listener(waiting);
+  }
+}
+
+function busyWaitMs(response: Response, body: ErrorBody): number {
+  const header = Number(response.headers.get("Retry-After"));
+  let seconds = Number.isFinite(header) && header > 0 ? header : 0;
+  if (!seconds && body.reset_at) {
+    seconds = (new Date(body.reset_at).getTime() - Date.now()) / 1000;
+  }
+  return Math.min(Math.max(seconds, 2) * 1000, busyRetryPolicy.maxWaitMs);
 }
 
 /** Store the bearer token used for every subsequent request (and across reloads). */
@@ -62,7 +109,11 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
-function friendlyMessage(status: number, detail: string | undefined): string {
+function friendlyMessage(status: number, detail: string | undefined, body: ErrorBody = {}): string {
+  const usage = usageRefusalMessage(body);
+  if (usage && (status === 429 || status === 503)) {
+    return usage;
+  }
   switch (status) {
     case 401:
       return "Your session has expired. Please sign in again.";
@@ -87,12 +138,15 @@ function friendlyMessage(status: number, detail: string | undefined): string {
   }
 }
 
-async function readErrorDetail(response: Response): Promise<string | undefined> {
+type ErrorBody = UsageRefusal;
+
+async function readErrorBody(response: Response): Promise<ErrorBody> {
   try {
     const body = await response.json();
-    return typeof body?.detail === "string" ? body.detail : undefined;
+    const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+    return { detail: text(body?.detail), code: text(body?.code), reset_at: text(body?.reset_at) };
   } catch {
-    return undefined;
+    return {};
   }
 }
 
@@ -104,14 +158,36 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   }
 
   let response: Response;
+  let body: ErrorBody = {};
+  let waiting = false;
   try {
-    response = await fetch(`${apiBaseUrl}${path}`, { ...init, headers });
-  } catch {
-    throw new ApiError(0, "Unable to reach the server. Please check your connection and try again.");
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        response = await fetch(`${apiBaseUrl}${path}`, { ...init, headers });
+      } catch {
+        throw new ApiError(0, "Unable to reach the server. Please check your connection and try again.");
+      }
+      if (response.ok) {
+        break;
+      }
+      body = await readErrorBody(response);
+      if (response.status !== 429 || body.code !== AI_BUSY_CODE || attempt >= busyRetryPolicy.retries) {
+        break;
+      }
+      if (!waiting) {
+        waiting = true;
+        notifyBusy(true);
+      }
+      await busyRetryPolicy.sleep(busyWaitMs(response, body));
+    }
+  } finally {
+    if (waiting) {
+      notifyBusy(false);
+    }
   }
 
   if (!response.ok) {
-    const detail = await readErrorDetail(response);
+    const detail = body.detail;
     // Only the token this request was sent with was rejected. If it has been
     // replaced while the request was in flight (a sign-in, or an earlier 401
     // that already cleared it), the current session is left alone.
@@ -119,7 +195,10 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
       setAccessToken(null);
       unauthorizedHandler?.();
     }
-    throw new ApiError(response.status, friendlyMessage(response.status, detail));
+    throw new ApiError(response.status, friendlyMessage(response.status, detail, body), {
+      code: body.code,
+      resetAt: body.reset_at,
+    });
   }
 
   if (response.status === 204) {

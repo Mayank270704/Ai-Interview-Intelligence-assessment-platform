@@ -19,6 +19,7 @@ from app.ai.voice.provider import (
     TranscriptionUnavailableError,
     UnsupportedAudioError,
 )
+from app.core.exceptions import UsageRefusal
 
 _DEFAULT_VOICE = "Kore"
 _TRANSCRIBE_INSTRUCTION = (
@@ -70,6 +71,8 @@ class GeminiSpeechToTextProvider(SpeechToTextProvider):
                 transcript = self._transcribe_with_interactions(audio_bytes, mime_type)
             else:
                 transcript = self._transcribe_with_generate_content(audio_bytes, mime_type)
+        except UsageRefusal:
+            raise
         except Exception as exc:
             raise self._classify(exc) from exc
 
@@ -171,6 +174,8 @@ class GeminiTextToSpeechProvider(TextToSpeechProvider):
             part = response.candidates[0].content.parts[0]
             audio_bytes = part.inline_data.data
             mime_type = part.inline_data.mime_type or "audio/pcm"
+        except UsageRefusal:
+            raise
         except Exception as exc:
             raise LLMUnavailableError(f"Gemini speech synthesis failed: {exc}") from exc
 

@@ -12,6 +12,7 @@ from app.ai.voice.provider import (
     TranscriptionUnavailableError,
     UnsupportedAudioError,
 )
+from app.core import config
 from app.core.constants import (
     INTERVIEW_STATUS_COMPLETED,
     INTERVIEW_STATUS_CREATED,
@@ -41,8 +42,10 @@ from app.schemas.interview import (
     AnsweredTurnResponse,
 )
 from app.schemas.question import GeneratedQuestion
+from app.schemas.resume import CandidateProfile
 from app.schemas.video import VideoAnswerResponse
 from app.schemas.voice import QuestionAudioResponse, VoiceAnswerResponse
+from app.services import usage
 from app.services.interview import assessment_service
 from app.services.interview.turn_service import InterviewTurnService
 
@@ -151,6 +154,14 @@ def _execute_answer_turn(
         if requested_turn.answer is not None:
             raise HTTPException(status_code=409, detail="Interview turn already answered")
         raise HTTPException(status_code=409, detail="Interview turn is not current")
+    if (service.current_turn_number or 0) > config.MAX_ANSWERS_PER_INTERVIEW:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"This interview has reached its limit of {config.MAX_ANSWERS_PER_INTERVIEW} "
+                "answers. Finish it to see your report."
+            ),
+        )
 
     try:
         question = service.submit_answer(answer)
@@ -262,6 +273,26 @@ def start_interview(
             detail="Provide either resume_id or candidate_profile to start an interview",
         )
 
+    # Checked after the request is known to be valid, so a mistaken request never
+    # uses up one of the day's interviews. Every failure from here on is ours (the
+    # request itself was fine), so any of them hands the interview back.
+    usage.ensure_new_work_open()
+    reservation = usage.reserve_interview(current_user.id)
+    try:
+        return _open_interview(session, request, candidate_id, resume_id, profile)
+    except BaseException:
+        if reservation is not None:
+            reservation.refund()
+        raise
+
+
+def _open_interview(
+    session: Session,
+    request: InterviewStartRequest,
+    candidate_id: str,
+    resume_id: str,
+    profile: CandidateProfile | None,
+) -> InterviewQuestionResponse:
     interview = interview_repository.create_interview(
         session,
         candidate_id=candidate_id,

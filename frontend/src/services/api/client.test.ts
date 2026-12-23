@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
-import { ApiError, apiBaseUrl, apiRequest, getAccessToken, setAccessToken, setUnauthorizedHandler } from "./client.ts";
+import {
+  ApiError,
+  apiBaseUrl,
+  apiRequest,
+  busyRetryPolicy,
+  getAccessToken,
+  onAiBusy,
+  setAccessToken,
+  setUnauthorizedHandler,
+} from "./client.ts";
 
 /*
  * The client's token handling, run in Node: no window, so the token lives in
@@ -280,4 +289,67 @@ test("no token is ever written to the console", async () => {
     consoleOutput.every((line) => !line.includes("secret-")),
     "a token appeared in console output"
   );
+});
+
+/* --- Usage refusals ------------------------------------------------------------ */
+
+test("a usage refusal keeps its code and reset time and says when to come back", async () => {
+  setAccessToken("stored-token");
+  stubFetch(() =>
+    json(429, {
+      detail: "You've uploaded 5 resumes today, the daily limit.",
+      code: "daily_uploads_limit",
+      reset_at: "2026-12-24T00:00:00Z",
+    }),
+  );
+  const error = await rejection(apiRequest("/resumes/upload", { method: "POST" }));
+  assert.equal(error.status, 429);
+  assert.equal(error.code, "daily_uploads_limit");
+  assert.equal(error.resetAt, "2026-12-24T00:00:00Z");
+  assert.match(error.message, /^You've uploaded 5 resumes today, the daily limit\. You can try again /);
+  assert.equal(sent.length, 1, "a daily limit is not retried");
+});
+
+test("a busy refusal is retried quietly, telling listeners while it waits", async () => {
+  const realSleep = busyRetryPolicy.sleep;
+  const waits: number[] = [];
+  busyRetryPolicy.sleep = async (ms) => {
+    waits.push(ms);
+  };
+  const events: boolean[] = [];
+  const stop = onAiBusy((waiting) => events.push(waiting));
+  try {
+    let calls = 0;
+    stubFetch(() => {
+      calls += 1;
+      return calls === 1
+        ? new Response(JSON.stringify({ detail: "busy", code: "ai_busy" }), {
+            status: 429,
+            headers: { "Content-Type": "application/json", "Retry-After": "4" },
+          })
+        : json(200, { ok: true });
+    });
+
+    assert.deepEqual(await apiRequest("/interviews/i1/answers", { method: "POST" }), { ok: true });
+    assert.equal(sent.length, 2);
+    assert.deepEqual(waits, [4000]);
+    assert.deepEqual(events, [true, false]);
+  } finally {
+    stop();
+    busyRetryPolicy.sleep = realSleep;
+  }
+});
+
+test("a queue that stays busy is reported as busy after the retries", async () => {
+  const realSleep = busyRetryPolicy.sleep;
+  busyRetryPolicy.sleep = async () => {};
+  try {
+    stubFetch(() => json(429, { detail: "busy", code: "ai_busy" }));
+    const error = await rejection(apiRequest("/interviews", { method: "POST" }));
+    assert.equal(sent.length, 1 + busyRetryPolicy.retries);
+    assert.equal(error.code, "ai_busy");
+    assert.equal(error.message, "Lots of people are interviewing right now. Please try again in a few seconds.");
+  } finally {
+    busyRetryPolicy.sleep = realSleep;
+  }
 });

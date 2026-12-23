@@ -5,6 +5,7 @@ from app.db.models.candidate import Candidate
 from app.db.models.claim import ResumeClaim
 from app.db.models.interview import Interview, InterviewTurn
 from app.db.models.resume import Resume
+from app.db.models.usage import UsageCounter
 
 __all__ = [
     "Candidate",
@@ -13,4 +14,5 @@ __all__ = [
     "InterviewTurn",
     "Resume",
     "ResumeClaim",
+    "UsageCounter",
 ]
