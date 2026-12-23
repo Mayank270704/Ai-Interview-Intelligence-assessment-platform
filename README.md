@@ -174,6 +174,9 @@ profile sent by a client has a limit for each text field and list, and 100 KB in
 A value over its limit gets `422` with `{"detail", "code": "input_limit"}`, where the
 detail names the field and the limit. Request bodies are capped at 256 KB, or the file
 limit plus 1 MB for the upload routes; a larger body gets `413` before it is read in full.
+A resume PDF may have at most 15 pages and 60,000 characters of text. A longer one gets
+`413` with `"code": "resume_too_long"` before any text goes to Gemini, and it still counts
+as an upload.
 
 ### Deleting a resume and its data
 

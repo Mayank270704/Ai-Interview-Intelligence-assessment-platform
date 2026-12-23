@@ -22,7 +22,7 @@ from app.api.v1.resumes import router as resumes_router
 from app.api.v1.usage import router as usage_router
 from app.core import config
 from app.core.config import APP_NAME, CORS_ALLOW_ORIGINS, missing_required_settings
-from app.core.exceptions import UsageRefusal
+from app.core.exceptions import CodedHTTPException, UsageRefusal
 from app.core.input_limits import LimitExceeded
 from app.core.request_size import RequestSizeLimitMiddleware, upload_limits
 
@@ -109,6 +109,14 @@ def handle_database_error(request: Request, exc: SQLAlchemyError) -> JSONRespons
 
 def _utc_timestamp(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+@app.exception_handler(CodedHTTPException)
+def handle_coded_http_exception(request: Request, exc: CodedHTTPException) -> JSONResponse:
+    content: dict = {"detail": exc.detail}
+    if exc.code:
+        content["code"] = exc.code
+    return JSONResponse(status_code=exc.status_code, content=content, headers=exc.headers)
 
 
 @app.exception_handler(UsageRefusal)

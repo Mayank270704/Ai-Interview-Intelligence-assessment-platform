@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 from app.ai.ats.scorer import InvalidJobDescriptionError, score_resume
 from app.ai.llm.gemini_provider import ContentBlockedError
 from app.ai.question_engine.experience import estimate_experience_years, suggest_difficulty
-from app.ai.resume_intelligence.pdf_processor import PDFExtractionError
+from app.ai.resume_intelligence.pdf_processor import PDFExtractionError, PDFTooLarge
 from app.ai.resume_intelligence.processor import ResumeProcessor
+from app.core.exceptions import CodedHTTPException
 from app.core.security import ensure_owner, get_current_user
 from app.db import storage as resume_storage
 from app.db.base import new_id
@@ -221,7 +222,12 @@ def upload_resume(
         raise
 
 
-class _FileRejected(HTTPException):
+# A PDF with more pages or text than a resume would have; a file over the byte
+# limit gets 413 without this code.
+RESUME_TOO_LONG_CODE = "resume_too_long"
+
+
+class _FileRejected(CodedHTTPException):
     """The uploaded file itself could not be used, so its upload stays counted."""
 
 
@@ -244,6 +250,9 @@ def _analyze_and_store(
 ) -> ResumeUploadResponse:
     try:
         profile = ResumeProcessor().process_resume(pdf_bytes)
+    except PDFTooLarge as exc:
+        # 413, like a file over the size limit, so the page shows the reason.
+        raise _FileRejected(status_code=413, detail=str(exc), code=RESUME_TOO_LONG_CODE) from exc
     except PDFExtractionError as exc:
         raise _FileRejected(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:

@@ -62,6 +62,17 @@ test("server failures get upload-specific wording", () => {
   assert.match(unavailable, /couldn't be analysed/);
 });
 
+test("a PDF with too many pages shows the server's reason, not the file-size message", () => {
+  const tooLong = Object.assign(new Error("Resume PDFs can be at most 15 pages; this one has 16."), {
+    status: 413,
+    code: "resume_too_long",
+  });
+  assert.equal(resumeUploadErrorMessage(tooLong, "cv.pdf"), '"cv.pdf": Resume PDFs can be at most 15 pages; this one has 16.');
+  // A body over the byte limit is still described as too large.
+  const tooBig = Object.assign(new Error("This request is too large: the limit is 11 MB."), { status: 413, code: "input_limit" });
+  assert.match(resumeUploadErrorMessage(tooBig, "cv.pdf"), /larger than 10 MB/);
+});
+
 test("network and configuration messages from the client pass through", () => {
   assert.equal(resumeUploadErrorMessage(apiError(0, "Unable to reach the server."), "cv.pdf"), "Unable to reach the server.");
   assert.equal(

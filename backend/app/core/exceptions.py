@@ -3,6 +3,17 @@
 
 from datetime import datetime
 
+from fastapi import HTTPException
+
+
+class CodedHTTPException(HTTPException):
+    """An HTTPException whose JSON body also carries a machine-readable "code",
+    so the frontend can tell refusals with the same status apart."""
+
+    def __init__(self, status_code: int, detail: str, *, code: str | None = None) -> None:
+        super().__init__(status_code=status_code, detail=detail)
+        self.code = code
+
 
 class InterviewPipelineError(RuntimeError):
     """Raised when an interview intelligence component fails to produce usable output."""

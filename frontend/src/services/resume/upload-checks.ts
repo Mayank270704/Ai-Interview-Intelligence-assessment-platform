@@ -12,6 +12,10 @@
 
 export const MAX_RESUME_BYTES = 10 * 1024 * 1024;
 export const MAX_RESUME_LABEL = "10 MB";
+/** The server refuses longer PDFs (backend pdf_processor.MAX_RESUME_PAGES). */
+export const MAX_RESUME_PAGES = 15;
+/** The server's code for a PDF with too many pages or too much text. */
+export const RESUME_TOO_LONG_CODE = "resume_too_long";
 
 const PDF_SIGNATURE = [0x25, 0x50, 0x44, 0x46, 0x2d]; // "%PDF-"
 
@@ -67,6 +71,13 @@ function statusOf(error: unknown): number | null {
   return null;
 }
 
+function codeOf(error: unknown): string | undefined {
+  if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
+    return error.code;
+  }
+  return undefined;
+}
+
 /**
  * The shared API client drops the server's detail for 422 and says "AI
  * service" for every 502; for an upload, both need resume-specific words.
@@ -74,6 +85,10 @@ function statusOf(error: unknown): number | null {
 export function resumeUploadErrorMessage(error: unknown, fileName: string): string {
   switch (statusOf(error)) {
     case 413:
+      // Too many pages or too much text: the server's message says which.
+      if (codeOf(error) === RESUME_TOO_LONG_CODE && error instanceof Error && error.message) {
+        return `"${fileName}": ${error.message}`;
+      }
       return `"${fileName}" is larger than ${MAX_RESUME_LABEL}. Export it again with images removed or compressed.`;
     case 415:
       return notAPdfMessage(fileName);

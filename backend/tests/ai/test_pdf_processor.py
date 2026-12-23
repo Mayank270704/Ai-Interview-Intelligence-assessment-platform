@@ -2,7 +2,13 @@
 
 import pytest
 
+from pdf_support import text_pdf
+
+from app.ai.resume_intelligence import pdf_processor
 from app.ai.resume_intelligence.pdf_processor import (
+    MAX_RESUME_PAGES,
+    MAX_RESUME_TEXT_CHARS,
+    PDFTooLarge,
     extract_text_from_pdf,
     clean_resume_text,
     PDFExtractionError,
@@ -65,36 +71,77 @@ def test_clean_resume_text_preserves_content():
 # --- Real PDFs ---------------------------------------------------------------------
 
 
-def text_pdf(pages: list[list[str]]) -> bytes:
-    """A minimal but real PDF with one page per entry, each line drawn as Helvetica text."""
-    count = len(pages)
-    objects = ["<< /Type /Catalog /Pages 2 0 R >>"]
-    kids = " ".join(f"{3 + 2 * i} 0 R" for i in range(count))
-    objects.append(f"<< /Type /Pages /Kids [{kids}] /Count {count} >>")
-    font = 3 + 2 * count
-    for i, lines in enumerate(pages):
-        escaped = [line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)") for line in lines]
-        stream = "BT /F1 11 Tf 50 780 Td 14 TL " + " ".join(f"({line}) Tj T*" for line in escaped) + " ET"
-        objects.append(
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {4 + 2 * i} 0 R "
-            f"/Resources << /Font << /F1 {font} 0 R >> >> >>"
-        )
-        objects.append(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream")
-    objects.append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-    out, offsets = "%PDF-1.4\n", []
-    for number, body in enumerate(objects, 1):
-        offsets.append(len(out))
-        out += f"{number} 0 obj\n{body}\nendobj\n"
-    xref = len(out)
-    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n" + "".join(f"{o:010d} 00000 n \n" for o in offsets)
-    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
-    return out.encode("latin-1")
-
-
 def test_a_real_multi_page_resume_is_read_in_page_order():
     pdf = text_pdf([["Sam Example", "Python developer"], ["Projects", "Built a FAISS search app"]])
     text = clean_resume_text(extract_text_from_pdf(pdf))
     assert text.index("Sam Example") < text.index("Python developer") < text.index("Built a FAISS search app")
+
+
+def test_a_15_page_resume_is_read():
+    assert MAX_RESUME_PAGES == 15
+    pdf = text_pdf([[f"Page {n} heading"] for n in range(1, 16)])
+    text = extract_text_from_pdf(pdf)
+    assert "Page 1 heading" in text and "Page 15 heading" in text
+
+
+def test_a_16_page_pdf_is_refused_before_any_text_is_extracted(monkeypatch):
+    pdf = text_pdf([[f"Page {n}"] for n in range(1, 17)])
+    extracted = []
+    monkeypatch.setattr(pdf_processor.PdfReader, "pages", property(lambda self: _Pages(16, extracted)))
+    with pytest.raises(PDFTooLarge, match=r"^Resume PDFs can be at most 15 pages; this one has 16\.$"):
+        extract_text_from_pdf(pdf)
+    assert extracted == []
+
+
+class _Pages(list):
+    """Stands in for reader.pages: knows its length, records any page read."""
+
+    def __init__(self, count, read):
+        super().__init__(range(count))
+        self.read = read
+
+    def __iter__(self):
+        for index in range(len(self)):
+            self.read.append(index)
+            yield None
+
+
+def test_a_real_16_page_pdf_is_refused():
+    with pytest.raises(PDFTooLarge, match="at most 15 pages; this one has 16"):
+        extract_text_from_pdf(text_pdf([["x"]] * 16))
+
+
+def test_text_extraction_stops_once_past_the_cap(monkeypatch):
+    assert MAX_RESUME_TEXT_CHARS == 60_000
+    from pypdf import PageObject
+
+    real_extract = PageObject.extract_text
+    calls = []
+
+    def counting_extract(self, *args, **kwargs):
+        calls.append(1)
+        return real_extract(self, *args, **kwargs)
+
+    monkeypatch.setattr(PageObject, "extract_text", counting_extract)
+    # Each page holds about 7,000 characters, so the cap is passed on page 9 and
+    # the remaining six pages are never read.
+    pages = [["A" * 100] * 70 for _ in range(15)]
+    with pytest.raises(PDFTooLarge, match=r"more text than a resume would \(over 60,000 characters\)"):
+        extract_text_from_pdf(text_pdf(pages))
+    assert len(calls) == 9
+
+
+def test_a_long_but_normal_resume_is_under_the_text_cap():
+    pages = [["Experience line " + str(n) * 40] * 40 for n in range(3)]
+    assert len(extract_text_from_pdf(text_pdf(pages))) < MAX_RESUME_TEXT_CHARS
+
+
+def test_an_unreadable_pdf_does_not_reveal_pypdf_internals(caplog):
+    with pytest.raises(PDFExtractionError) as raised:
+        extract_text_from_pdf(b"%PDF-1.4\nnot really a pdf")
+    assert str(raised.value) == "This PDF couldn't be read. Please upload a standard PDF resume."
+    assert not isinstance(raised.value, PDFTooLarge)
+    assert "Could not read an uploaded PDF" in caplog.text
 
 
 def test_pypdf_is_7_2_or_newer_and_required_so():

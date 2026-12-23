@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Icon } from "@/components/ui";
-import { MAX_RESUME_LABEL } from "@/services/resume/upload-checks";
+import { MAX_RESUME_LABEL, MAX_RESUME_PAGES } from "@/services/resume/upload-checks";
 
 import styles from "./resume.module.css";
 
@@ -125,7 +125,7 @@ export function ResumeDropzone({ onSelect, onReject, disabled = false }: ResumeD
         )}
       </p>
       <p id={hintId} className={styles.dropzoneHint}>
-        PDF only, up to {MAX_RESUME_LABEL}. Use a PDF exported from your editor: scanned images
+        PDF only, up to {MAX_RESUME_LABEL} and {MAX_RESUME_PAGES} pages. Use a PDF exported from your editor: scanned images
         can&apos;t be read.
       </p>
       <input

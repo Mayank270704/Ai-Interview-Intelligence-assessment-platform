@@ -374,6 +374,26 @@ def test_an_unreadable_pdf_keeps_its_count(client, stored, monkeypatch):
     assert _used(usage.SCOPE_UPLOADS) == 1
 
 
+def test_a_pdf_over_15_pages_gets_413_with_its_reason_and_keeps_its_count(client, stored, monkeypatch):
+    from pdf_support import text_pdf
+
+    monkeypatch.setattr(LLMClient, "__init__", lambda self: None)
+    analyze = MagicMock()
+    monkeypatch.setattr(LLMClient, "generate_structured", analyze, raising=False)
+    pdf = text_pdf([[f"Page {n}"] for n in range(1, 17)])
+
+    response = client.post("/api/v1/resumes/upload", files={"file": ("long.pdf", pdf, "application/pdf")})
+
+    assert response.status_code == 413
+    assert response.json() == {
+        "detail": "Resume PDFs can be at most 15 pages; this one has 16.",
+        "code": "resume_too_long",
+    }
+    analyze.assert_not_called()
+    stored.assert_not_called()
+    assert _used(usage.SCOPE_UPLOADS) == 1
+
+
 def test_a_file_gemini_refused_to_read_keeps_its_count(client, stored, monkeypatch):
     blocked = ValueError("Failed to analyze resume")
     blocked.__cause__ = ContentBlockedError("refused (finish reason: SAFETY)")
