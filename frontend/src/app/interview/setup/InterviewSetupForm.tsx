@@ -17,6 +17,7 @@ import {
   TextField,
 } from "@/components/ui";
 import UsageNote from "@/components/usage/UsageNote";
+import WaitingMessage from "@/components/waiting/WaitingMessage";
 import { useAuth } from "@/context/AuthContext";
 import { useValidatedField } from "@/hooks/useValidatedField";
 import type { QuestionDifficulty } from "@/services/api/types";
@@ -318,9 +319,7 @@ function Setup({ resumeId }: { resumeId: string }) {
           <Button type="submit" block loading={submitting}>
             {submitting ? "Starting interview…" : failure?.kind === "retryable" ? "Try again" : "Start interview"}
           </Button>
-          <p className={styles.muted} role="status">
-            {submitting ? "Preparing your first question. This can take a moment." : ""}
-          </p>
+          <WaitingMessage step="start" active={submitting} />
         </aside>
       </form>
     </>

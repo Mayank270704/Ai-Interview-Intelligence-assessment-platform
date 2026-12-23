@@ -11,6 +11,7 @@ import styles from "@/components/resume/resume.module.css";
 import { Button, ButtonLink, FlowSteps, Icon, Notice } from "@/components/ui";
 import PrivacyNotice from "@/components/usage/PrivacyNotice";
 import UsageNote from "@/components/usage/UsageNote";
+import WaitingMessage from "@/components/waiting/WaitingMessage";
 import { useAuth } from "@/context/AuthContext";
 import type { ResumeUploadResponse } from "@/services/api/types";
 import { uploadResume } from "@/services/resume";
@@ -36,13 +37,6 @@ type Phase =
   | { kind: "done"; file: ChosenFile; result: ResumeUploadResponse }
   | { kind: "error"; message: string };
 
-function formatElapsed(seconds: number): string {
-  if (seconds < 60) {
-    return `${seconds} s`;
-  }
-  return `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, "0")} s`;
-}
-
 function ResumeUpload() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -58,23 +52,10 @@ function ResumeUpload() {
       ? { kind: "done", file: { name: remembered.fileName, size: remembered.fileSize }, result: remembered.result }
       : { kind: "idle" };
   });
-  const [elapsed, setElapsed] = useState(0);
   const [announcement, setAnnouncement] = useState("");
   const headingRef = useRef<HTMLHeadingElement | null>(null);
 
   const uploading = phase.kind === "uploading";
-
-  // Elapsed time is the one honest progress signal: the request can't report
-  // how far the upload or the analysis has got.
-  useEffect(() => {
-    if (!uploading) {
-      return;
-    }
-    setElapsed(0);
-    const started = Date.now();
-    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
-    return () => window.clearInterval(timer);
-  }, [uploading]);
 
   // Leaving mid-upload would lose the result, so ask first.
   useEffect(() => {
@@ -220,18 +201,18 @@ function ResumeUpload() {
       )}
 
       {phase.kind === "uploading" && (
-        <div className={`${styles.fileRow} ${pageStyles.block}`} data-state="uploading" aria-busy="true">
-          <span className="spinner" aria-hidden="true" />
-          <div>
-            <p className={styles.fileName}>{phase.file.name}</p>
-            <p className={styles.fileMeta}>
-              {formatFileSize(phase.file.size)}. Uploading and reading your resume. Keep this page open.
-            </p>
+        <div className={`${pageStyles.block} ${pageStyles.stack}`}>
+          <div className={styles.fileRow} data-state="uploading" aria-busy="true">
+            <span className="spinner" aria-hidden="true" />
+            <div>
+              <p className={styles.fileName}>{phase.file.name}</p>
+              <p className={styles.fileMeta}>{formatFileSize(phase.file.size)}. Keep this page open.</p>
+            </div>
+            <div className={styles.working} aria-hidden="true" />
           </div>
-          <p className={styles.fileMeta} aria-hidden="true">
-            {formatElapsed(elapsed)}
-          </p>
-          <div className={styles.working} aria-hidden="true" />
+          {/* Elapsed time is the one honest progress signal: the request can't
+              report how far the upload or the analysis has got. */}
+          <WaitingMessage step="upload" active />
         </div>
       )}
 

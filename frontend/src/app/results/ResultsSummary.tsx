@@ -28,6 +28,8 @@ import {
   plural,
 } from "@/services/interview/results";
 
+import WaitingMessage from "@/components/waiting/WaitingMessage";
+
 import { AssessmentReport } from "./AssessmentReport";
 import { InterviewRecord } from "./InterviewRecord";
 import { InterviewTranscript } from "./InterviewTranscript";
@@ -165,7 +167,8 @@ function Results({ interviewId }: { interviewId: string }) {
     generateLock.current = true;
     setGenerating(true);
     setGenerateError(null);
-    setAnnouncement("Generating your assessment. This can take a moment.");
+    // The waiting message below announces itself; a second announcement would repeat it.
+    setAnnouncement("");
     let stage: GenerateStage = "assess";
     try {
       if (interview.status !== "completed") {
@@ -412,10 +415,13 @@ function Results({ interviewId }: { interviewId: string }) {
                             ? "Try again"
                             : "Generate assessment"}
                       </Button>
-                      <p className={styles.quiet} aria-live="off">
-                        {generating ? "This can take a moment." : completed ? "" : "This ends the interview."}
-                      </p>
+                      {!generating && (
+                        <p className={styles.quiet} aria-live="off">
+                          {completed ? "" : "This ends the interview."}
+                        </p>
+                      )}
                     </div>
+                    <WaitingMessage step="assessment" active={generating} />
                   </>
                 )}
               </div>

@@ -13,10 +13,12 @@ import {
   Skeleton,
   TextAreaField,
 } from "@/components/ui";
+import WaitingMessage from "@/components/waiting/WaitingMessage";
 import { useInterview } from "@/hooks/useInterview";
 import { ApiError } from "@/services/api/client";
 import type { QuestionDifficulty } from "@/services/api/types";
 import { completeInterview } from "@/services/interview";
+import { browserDraftStorage, clearInterviewDrafts, loadDraft, saveDraft } from "@/services/interview/drafts";
 import {
   LAST_QUESTION_TEXT,
   finishOfferText,
@@ -39,6 +41,7 @@ function Session({ interviewId }: { interviewId: string }) {
     status,
     objective,
     question,
+    turnId,
     turnNumber,
     maxAnswers,
     difficulty,
@@ -50,6 +53,8 @@ function Session({ interviewId }: { interviewId: string }) {
   } = useInterview(interviewId);
 
   const [answer, setAnswer] = useState("");
+  // The turn whose saved draft has been looked up, so each turn is restored once.
+  const [draftCheckedFor, setDraftCheckedFor] = useState<string | null>(null);
   const [received, setReceived] = useState<number | null>(null);
   const [difficultyBefore, setDifficultyBefore] = useState<QuestionDifficulty | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -65,6 +70,24 @@ function Session({ interviewId }: { interviewId: string }) {
   const focusQuestion = useRef(false);
   // The turn an answer failed on; used to tell whether a reload moved past it.
   const failedTurn = useRef<number | null>(null);
+
+  // An unsent answer saved in this tab (sessionStorage) comes back after a
+  // reload. Looked up during render, once per turn, rather than in an effect.
+  if (turnId && draftCheckedFor !== turnId && !completed) {
+    setDraftCheckedFor(turnId);
+    const saved = loadDraft(browserDraftStorage(), interviewId, turnId);
+    if (saved && !answer.trim()) {
+      setAnswer(saved);
+      setAnnouncement("Your unsent answer was restored.");
+    }
+  }
+
+  const updateAnswer = (text: string) => {
+    setAnswer(text);
+    if (turnId) {
+      saveDraft(browserDraftStorage(), interviewId, turnId, text);
+    }
+  };
 
   const submitting = status === "submitting";
   // Loading covers a reload in progress: the turn may be about to change, so
@@ -88,11 +111,12 @@ function Session({ interviewId }: { interviewId: string }) {
     if (turnNumber > failedTurn.current) {
       setReceived(failedTurn.current);
       setAnswer("");
+      clearInterviewDrafts(browserDraftStorage(), interviewId);
       setAnnouncement(`Your answer to question ${failedTurn.current} was saved. Question ${turnNumber} is ready.`);
       questionRef.current?.focus();
     }
     failedTurn.current = null;
-  }, [status, turnNumber]);
+  }, [status, turnNumber, interviewId]);
 
   // Leaving with an unsent answer loses it; ask first.
   const hasDraft = answer.trim().length > 0 && !completed;
@@ -118,9 +142,14 @@ function Session({ interviewId }: { interviewId: string }) {
     const answeredTurn = turnNumber;
     setDifficultyBefore(difficulty);
     setReceived(null);
-    setAnnouncement("Submitting your answer.");
+    // The waiting message announces itself.
+    setAnnouncement("");
     try {
       const outcome = await submitAnswer(text);
+      if (outcome !== "failed") {
+        // Accepted: the saved draft has done its job.
+        clearInterviewDrafts(browserDraftStorage(), interviewId);
+      }
       if (outcome === "finished") {
         setAnswer("");
         setAnnouncement("Answer received. That was the last question; opening your results.");
@@ -157,6 +186,7 @@ function Session({ interviewId }: { interviewId: string }) {
     setEndError(null);
     try {
       await completeInterview(interviewId);
+      clearInterviewDrafts(browserDraftStorage(), interviewId);
     } catch (error) {
       // As before: an API failure (e.g. already completed) still has results
       // worth showing, so navigation goes ahead.
@@ -330,7 +360,7 @@ function Session({ interviewId }: { interviewId: string }) {
                 hint="Answer as you would out loud: explain your reasoning and the trade-offs you weighed."
                 rows={10}
                 value={answer}
-                onChange={(event) => setAnswer(event.target.value)}
+                onChange={(event) => updateAnswer(event.target.value)}
                 onKeyDown={(event) => {
                   if (
                     isSubmitShortcut({
@@ -397,6 +427,7 @@ function Session({ interviewId }: { interviewId: string }) {
                         : "Submit answer"}
                 </Button>
               </div>
+              <WaitingMessage step={lastQuestion ? "finish" : "answer"} active={submitting} />
             </form>
           </>
         )
@@ -416,6 +447,7 @@ function Session({ interviewId }: { interviewId: string }) {
         {answer.trim() ? "The answer you're typing hasn't been submitted and won't be saved. " : ""}
         Your assessment is prepared as the interview ends, which can take up to half a minute. You&apos;ll go to
         your results next.
+        {ending && <WaitingMessage step="assessment" active />}
       </ConfirmDialog>
     </>
   );

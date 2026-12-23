@@ -5,6 +5,7 @@ import RouteFocus from "@/components/shell/RouteFocus";
 import { CONTENT_ID } from "@/components/shell/routes";
 import SiteHeader from "@/components/SiteHeader";
 import AiBusyNotice from "@/components/usage/AiBusyNotice";
+import ServerWakeBanner from "@/components/waiting/ServerWakeBanner";
 import { AuthProvider } from "@/context/AuthContext";
 
 import "./globals.css";
@@ -54,6 +55,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         </a>
         <AuthProvider>
           <SiteHeader />
+          <ServerWakeBanner />
           {/* Focus target for the skip link and for route changes. */}
           <div id={CONTENT_ID} tabIndex={-1} className="app-content">
             {children}

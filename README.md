@@ -208,6 +208,14 @@ npm run dev
 
 The frontend runs on port 3000 and the API on port 8000.
 
+When the app opens it calls `GET /api/v1/health`. If that takes more than about
+3 seconds (a hosted backend waking from sleep), a banner says the server is
+starting up; it disappears once the server answers. Slow steps (upload, the
+first question, each answer, the assessment) show a message chosen by elapsed
+time, never a made-up progress figure. A typed answer is kept in the tab's
+sessionStorage, per interview and question, until the server accepts it, so a
+reload doesn't lose it.
+
 ## Tests
 
 ```powershell

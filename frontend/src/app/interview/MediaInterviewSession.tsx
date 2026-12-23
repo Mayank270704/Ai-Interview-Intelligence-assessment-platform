@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import InterviewerAvatar from "@/components/avatar/InterviewerAvatar";
+import WaitingMessage from "@/components/waiting/WaitingMessage";
 import { useAvatar } from "@/hooks/useAvatar";
 import { useMediaRecorder } from "@/hooks/useMediaRecorder";
 import { ApiError } from "@/services/api/client";
@@ -338,14 +339,8 @@ export default function MediaInterviewSession({ mode }: { mode: InterviewMode })
         </p>
       )}
 
-      {submitting && (
-        <p className="progress-label">
-          <span className="spinner" aria-hidden="true" />
-          {isLastQuestion(turnNumber, maxAnswers)
-            ? "Transcribing your answer and preparing your report…"
-            : "Transcribing and analysing your answer…"}
-        </p>
-      )}
+      <WaitingMessage step={isLastQuestion(turnNumber, maxAnswers) ? "finish" : "answer"} active={submitting} />
+      <WaitingMessage step="assessment" active={ending} />
 
       {transcript && !submitting && (
         <div className="transcript-note">
