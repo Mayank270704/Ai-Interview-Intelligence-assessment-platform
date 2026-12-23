@@ -118,6 +118,10 @@ Resume claim relationship rules:
 - "contradicts" only when the answer states something that conflicts with the claim.
 - A vague, evasive, or off-topic answer neither supports nor contradicts a claim: use
   "unrelated". Failing to explain a claim is not a contradiction.
+- "supports" only when the answer backs the whole claim as written, and quote the part of
+  the answer that does so in evidence. Supporting part of a claim does not support all of
+  it: if the answer backs only part (one of several technologies, the work but not the
+  stated result), use "clarifies" and say in evidence which part it backs.
 
 Assess the answer for:
 - technical correctness

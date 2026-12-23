@@ -131,6 +131,8 @@ export interface ClaimVerification {
   confidence: ConceptConfidence;
   /** Some answer contradicted the claim. Stays set after a later correction. */
   contradicted?: boolean;
+  /** false: the claim came up, but no answer said anything that tested it. Absent on older records. */
+  tested?: boolean;
 }
 
 export interface CandidateKnowledgeState {

@@ -18,6 +18,8 @@ import {
   loadErrorMessage,
   plural,
   SUPPORTED_AFTER_CORRECTION,
+  NOT_TESTED,
+  isUntestedClaim,
 } from "./results.ts";
 
 const apiError = (status: number, message = "client message") => Object.assign(new Error(message), { status });
@@ -189,4 +191,12 @@ test("plural", () => {
   assert.equal(plural(1, "answer", "answers"), "1 answer");
   assert.equal(plural(0, "answer", "answers"), "0 answers");
   assert.equal(plural(3, "answer", "answers"), "3 answers");
+});
+
+test("a claim no answer tested reads as not tested, never as supported", () => {
+  const base = { claim_id: "c1", claim_text: "Used Spark", status: "uncertain" as const, confidence: "low" as const };
+  assert.equal(isUntestedClaim({ ...base, tested: false }), true);
+  assert.equal(isUntestedClaim({ ...base, tested: true }), false);
+  assert.equal(isUntestedClaim(base), false, "older records without the field keep their status label");
+  assert.equal(NOT_TESTED, "Not tested");
 });

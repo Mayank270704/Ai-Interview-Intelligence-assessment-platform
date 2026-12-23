@@ -310,6 +310,7 @@ class KnowledgeStateTracker:
             confidence=confidence,
             evidence=evidence,
             notes=notes,
+            tested=previous.tested or current.tested,
             contradicted=contradicted,
         )
 
@@ -331,6 +332,7 @@ class KnowledgeStateTracker:
         inconclusive = is_inconclusive(answer_analysis)
         support = "supports" in relationships and not inconclusive
         contradiction = "contradicts" in relationships and not inconclusive
+        tested = not inconclusive and bool(relationships & {"supports", "contradicts", "clarifies"})
         evidence = [item.evidence for item in matching if item.evidence]
         evidence.extend(answer_analysis.evidence)
         evidence = list(dict.fromkeys(evidence))
@@ -373,6 +375,7 @@ class KnowledgeStateTracker:
             confidence=confidence,
             evidence=evidence,
             notes=notes,
+            tested=tested,
             contradicted=contradiction,
         )
 

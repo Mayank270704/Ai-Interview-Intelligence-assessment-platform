@@ -62,6 +62,14 @@ class ClaimVerification(BaseModel):
         default_factory=list,
         description="Additional context about how the claim was evaluated",
     )
+    tested: bool = Field(
+        default=True,
+        description=(
+            "Whether any answer actually tested the claim (supported, contradicted or clarified "
+            "it). False when the claim only came up in answers that said nothing checkable about "
+            "it. Records stored before this field existed read as tested."
+        ),
+    )
     contradicted: bool = Field(
         default=False,
         description=(

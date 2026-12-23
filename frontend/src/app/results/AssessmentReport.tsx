@@ -135,8 +135,10 @@ export function AssessmentReport({
             checked, not from individual answers. Only a statement that conflicts with a claim contradicts it; a
             vague or off-topic answer leaves it not verified. If one of your answers contradicted a claim and a
             later answer supported it, the claim is marked &ldquo;Supported after correction&rdquo; and scores at
-            most {CORRECTED_CLAIM_CAP}. A contradicted claim that was never corrected keeps its low score. When
-            no claims were checked it isn&apos;t scored.
+            most {CORRECTED_CLAIM_CAP}. A contradicted claim that was never corrected keeps its low score. Support
+            has to be shown: an answer that agrees with a claim without saying anything that backs it leaves the
+            claim not verified. A claim that came up but was never tested is marked &ldquo;Not tested&rdquo; and
+            counts as uncertain. When no claims were checked it isn&apos;t scored.
           </li>
           <li>
             The overall score is the plain average of the {averaged} dimension scores

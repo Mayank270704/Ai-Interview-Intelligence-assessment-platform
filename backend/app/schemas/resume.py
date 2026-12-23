@@ -105,7 +105,13 @@ class Claim(BaseModel):
     claim_id: Optional[str] = Field(
         None, description="Stable identifier assigned when the claim is persisted"
     )
-    claim_text: str = Field(..., description="The specific claim made in the resume")
+    claim_text: str = Field(
+        ...,
+        description=(
+            "One specific, separately checkable claim: a single skill, technology or result. "
+            "A resume line naming several becomes several claims sharing the same evidence quote."
+        ),
+    )
     category: str = Field(
         ...,
         description="Category: quantitative (e.g., '18% improvement'), technical (e.g., 'BERT-based system'), domain (e.g., 'ML expert')",

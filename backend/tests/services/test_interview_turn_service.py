@@ -326,9 +326,11 @@ def test_mentioned_claim_with_thin_evidence_stays_pending():
 
     service.submit_answer("Yes, accuracy went up by 18%.")
 
+    # A "supports" with no quoted evidence is not verified, so it cannot support the claim.
     verification = service.knowledge_state.claim_verifications[0]
-    assert verification.status == "supported"
-    assert verification.confidence == "medium"
+    assert verification.status == "uncertain"
+    assert verification.confidence == "low"
+    assert verification.tested is False
     assert ACCURACY_CLAIM in service.brain.conversation_state.pending_claims
 
 

@@ -98,5 +98,14 @@ For each major claim (e.g., "improved accuracy by 18%", "built a BERT system"), 
 - The context (what project or role)
 - The resume evidence (exact quote)
 
+Keep each claim to one thing an interviewer can check on its own: one skill, one
+technology, or one result. When a resume line combines several, split it into
+separate claims that share the same resume evidence quote. For example, "Built a
+recommendation service in Python and Spark on AWS that raised click-through by 12%"
+becomes four claims: "Built a recommendation service in Python", "Used Spark for the
+recommendation service", "Deployed the recommendation service on AWS" and "Raised
+click-through rate by 12% with the recommendation service". Never merge separate
+claims into one, and do not split a single technology or result further.
+
 Return valid JSON that matches the CandidateProfile schema."""
         return prompt

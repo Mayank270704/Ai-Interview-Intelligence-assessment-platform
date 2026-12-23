@@ -1,10 +1,12 @@
 import { CLAIM_STATUS, StatusTag } from "@/components/ui";
 import type { CandidateKnowledgeState } from "@/services/api/types";
 import {
+  NOT_TESTED,
   SUPPORTED_AFTER_CORRECTION,
   conceptJudgement,
   confidenceLabel,
   isSupportedAfterCorrection,
+  isUntestedClaim,
 } from "@/services/interview/results";
 
 import styles from "./results.module.css";
@@ -59,20 +61,29 @@ export function InterviewRecord({ knowledge }: { knowledge: CandidateKnowledgeSt
         ) : (
           <ul className={styles.records}>
             {claims.map((claim, index) => {
-              const status = isSupportedAfterCorrection(claim)
-                ? { tone: "supported" as const, label: SUPPORTED_AFTER_CORRECTION }
-                : (CLAIM_STATUS[claim.status] ?? { tone: "neutral" as const, label: String(claim.status) });
+              const status = isUntestedClaim(claim)
+                ? { tone: "neutral" as const, label: NOT_TESTED }
+                : isSupportedAfterCorrection(claim)
+                  ? { tone: "supported" as const, label: SUPPORTED_AFTER_CORRECTION }
+                  : (CLAIM_STATUS[claim.status] ?? { tone: "neutral" as const, label: String(claim.status) });
               return (
                 <li key={claim.claim_id ?? `${claim.claim_text}-${index}`}>
                   <span className={styles.recordName}>{claim.claim_text}</span>
                   <span className={styles.recordTags}>
                     <StatusTag tone={status.tone}>{status.label}</StatusTag>
-                    <span className={styles.quiet}>{confidenceLabel(claim.confidence)}</span>
+                    {!isUntestedClaim(claim) && (
+                      <span className={styles.quiet}>{confidenceLabel(claim.confidence)}</span>
+                    )}
                   </span>
                 </li>
               );
             })}
           </ul>
+        )}
+        {claims.some(isUntestedClaim) && (
+          <p className={styles.quiet}>
+            {NOT_TESTED}: the claim came up, but no answer said anything that could check it.
+          </p>
         )}
       </div>
 

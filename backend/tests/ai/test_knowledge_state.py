@@ -660,7 +660,10 @@ def test_only_well_evidenced_claims_count_as_sufficiently_verified():
         ),
         resume_claims=claims,
     )
-    assert thin_support.claim_verifications[0].confidence == "medium"
+    # A "supports" that quotes no evidence is not verified: the claim stays uncertain.
+    assert thin_support.claim_verifications[0].status == "uncertain"
+    assert thin_support.claim_verifications[0].confidence == "low"
+    assert thin_support.claim_verifications[0].tested is False
     assert tracker.sufficiently_verified_claim_ids(thin_support) == []
 
     corroborated = _update(

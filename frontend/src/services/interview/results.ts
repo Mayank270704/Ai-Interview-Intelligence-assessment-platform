@@ -132,6 +132,12 @@ export function conceptJudgement(concept: ConceptState): { tone: ConceptTone; la
 }
 
 export const SUPPORTED_AFTER_CORRECTION = "Supported after correction";
+export const NOT_TESTED = "Not tested";
+
+/** A claim that came up but that no answer tested: never shown as supported. */
+export function isUntestedClaim(claim: ClaimVerification): boolean {
+  return claim.tested === false;
+}
 
 /** A claim an answer contradicted and a later answer supported: scored at most CORRECTED_CLAIM_CAP. */
 export function isSupportedAfterCorrection(claim: ClaimVerification): boolean {
