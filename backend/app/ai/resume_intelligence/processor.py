@@ -1,6 +1,7 @@
 """Resume processor service - orchestrates the resume analysis pipeline."""
 
 from app.ai.llm.client import LLMClient
+from app.ai.resume_intelligence.claim_coverage import ensure_project_claims
 from app.ai.resume_intelligence.pdf_processor import (
     extract_text_from_pdf,
     clean_resume_text,
@@ -49,7 +50,7 @@ class ResumeProcessor:
             candidate_profile = self.llm_client.generate_structured(
                 prompt, CandidateProfile
             )
-            return candidate_profile
+            return ensure_project_claims(candidate_profile)
         except UsageRefusal:
             raise
         except Exception as e:
@@ -106,6 +107,9 @@ becomes four claims: "Built a recommendation service in Python", "Used Spark for
 recommendation service", "Deployed the recommendation service on AWS" and "Raised
 click-through rate by 12% with the recommendation service". Never merge separate
 claims into one, and do not split a single technology or result further.
+
+Take claims from every work experience entry and every project, not only the first
+or most prominent ones: each project should have at least one claim.
 
 Return valid JSON that matches the CandidateProfile schema."""
         return prompt
