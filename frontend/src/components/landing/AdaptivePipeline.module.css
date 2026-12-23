@@ -1,0 +1,319 @@
+/* "How it works": the interview loop, driven by scroll.
+
+   Without pinning (phones, short screens, reduced motion, no JS) the section
+   is an ordinary block. On wide and tall screens the track is 250vh tall and
+   the panel inside it sticks below the site header while the six steps play.
+   The landing variables (--lp-*) come from .lp. */
+
+.section {
+  /* Written by the component from the measured site header. */
+  --pl-header: 64px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "flow head"
+    "flow story";
+  column-gap: clamp(32px, 5vw, 72px);
+  row-gap: 26px;
+}
+
+.head { grid-area: head; align-self: end; }
+.flow { grid-area: flow; align-self: center; }
+.storyArea { grid-area: story; align-self: start; min-width: 0; }
+
+.section .title {
+  margin-top: 16px;
+  font-size: clamp(1.9rem, 3.6vw, 2.9rem);
+  font-weight: 600;
+}
+.section .lede { margin-top: 18px; }
+
+/* --- The step list ------------------------------------------------------- */
+
+.flow {
+  position: relative;
+  padding: 26px 22px 22px;
+  border: 1px solid var(--lp-line);
+  border-radius: var(--lp-radius-lg);
+  background: linear-gradient(180deg, #fff, #f7fafd);
+  box-shadow: var(--lp-shadow);
+}
+
+.listWrap {
+  --pl-fill: 0;
+  position: relative;
+  margin-top: 14px;
+}
+
+/* Every row is as tall as the tallest, so the numbers are evenly spaced and
+   the line runs from the centre of the first to the centre of the last. */
+.list {
+  display: grid;
+  grid-auto-rows: 1fr;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.item { display: flex; }
+
+.line {
+  position: absolute;
+  left: 28px;
+  top: calc(100% / 12);
+  bottom: calc(100% / 12);
+  width: 2px;
+  border-radius: 2px;
+  background: var(--lp-line);
+  pointer-events: none;
+}
+/* Clipped rather than scaled, so each colour stays at its own step. */
+.line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, var(--lp-cyan), var(--lp-blue) 48%, var(--lp-violet));
+  clip-path: inset(0 0 calc(100% - var(--pl-fill) * 100%) 0);
+}
+
+.step {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+@media (hover: hover) {
+  .step:hover { background: rgba(59, 130, 246, 0.06); }
+}
+.step[data-state="current"] {
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.16), 0 10px 24px -14px rgba(59, 130, 246, 0.55);
+}
+.section .step:focus-visible {
+  outline: 2px solid var(--lp-blue);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+
+.node {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--lp-line);
+  background: #fff;
+  color: var(--lp-muted);
+  font-family: var(--lp-display);
+  font-size: 0.72rem;
+  font-weight: 700;
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.step[data-state="done"] .node {
+  color: var(--lp-blue);
+  background: #eef4ff;
+  border-color: rgba(59, 130, 246, 0.45);
+}
+.step[data-state="current"] .node {
+  color: #fff;
+  background: var(--lp-grad);
+  border-color: transparent;
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.13), 0 8px 18px -8px rgba(59, 130, 246, 0.85);
+}
+
+.stepText { display: block; min-width: 0; }
+.label {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 550;
+  color: var(--lp-ink);
+  transition: color 0.2s ease;
+}
+.sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--lp-muted);
+}
+.step[data-state="upcoming"] .label { color: var(--lp-ink-2); }
+.step[data-state="upcoming"] .sub { color: var(--lp-faint); }
+.step[data-state="current"] .label { font-weight: 650; }
+
+/* --- The story ----------------------------------------------------------- */
+
+/* Every part sits in the same grid cell, so the card is always as tall as
+   the longest part and nothing moves when the step changes. */
+.story {
+  display: grid;
+  padding: 22px 24px 24px;
+  border: 1px solid var(--lp-line);
+  border-radius: var(--lp-radius-lg);
+  background: #fff;
+  box-shadow: var(--lp-shadow);
+}
+.storyItem {
+  grid-area: 1 / 1;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  transition: opacity 0.22s ease, transform 0.22s ease, visibility 0s linear 0.22s;
+}
+.storyItem[data-shown="true"] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 0.22s ease, transform 0.22s ease, visibility 0s;
+}
+
+.section .kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  color: var(--lp-muted);
+}
+.kickerNumber {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--lp-grad);
+  color: #fff;
+  font-family: var(--lp-display);
+  font-size: 0.68rem;
+  letter-spacing: 0;
+}
+.section .storyText {
+  margin-top: 14px;
+  font-family: var(--lp-display);
+  font-size: clamp(1.12rem, 1.8vw, 1.4rem);
+  font-weight: 550;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+  color: var(--lp-ink);
+  text-wrap: pretty;
+}
+.section .storyText[data-kind="quote"] { color: var(--lp-ink-2); }
+.decision {
+  display: inline-block;
+  padding: 8px 20px;
+  border-radius: 999px;
+  background: var(--lp-grad);
+  color: #fff;
+  font-weight: 650;
+  font-size: 1rem;
+  letter-spacing: 0.1em;
+  box-shadow: 0 10px 26px -12px rgba(59, 130, 246, 0.9);
+}
+
+.section .note { margin-top: 12px; }
+
+/* --- Features, below the loop -------------------------------------------- */
+
+.section .features {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 32px;
+  margin-top: clamp(48px, 7vw, 88px);
+}
+
+/* --- Pinned: wide, tall screens with motion and JS ------------------------ */
+
+@media (min-width: 900px) and (min-height: 700px) and (prefers-reduced-motion: no-preference) {
+  :global(.lp-js) .section { padding-top: 0; }
+  :global(.lp-js) .track { height: 250vh; }
+  :global(.lp-js) .panel {
+    position: sticky;
+    top: var(--pl-header);
+    display: grid;
+    align-content: center;
+    min-height: calc(100vh - var(--pl-header));
+    padding-block: 24px;
+  }
+  :global(.lp-js) .section .features { margin-top: 0; }
+}
+
+/* --- Narrower screens ---------------------------------------------------- */
+
+@media (max-width: 1000px) {
+  .section .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 899.98px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "head"
+      "flow"
+      "story";
+  }
+  .head, .flow, .storyArea { align-self: auto; }
+  .step { min-height: 52px; }
+}
+
+@media (max-width: 560px) {
+  .flow { padding: 22px 12px 14px; }
+  .flow > :global(.lp-eyebrow) { margin-left: 12px; }
+  .story { padding: 20px 18px 22px; }
+  .section .features { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* --- Reduced motion, and no JS: everything shown at once ------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .line::after { clip-path: none; }
+  .step[data-state="upcoming"] .node {
+    color: var(--lp-blue);
+    background: #eef4ff;
+    border-color: rgba(59, 130, 246, 0.45);
+  }
+  .step[data-state="upcoming"] .label { color: var(--lp-ink); }
+  .step[data-state="upcoming"] .sub { color: var(--lp-muted); }
+  .story { gap: 18px; }
+  .storyItem {
+    grid-area: auto;
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition: none;
+  }
+  .storyItem + .storyItem { padding-top: 18px; border-top: 1px solid var(--lp-line-soft); }
+}
+
+:global(html:not(.lp-js)) .line::after { clip-path: none; }
+:global(html:not(.lp-js)) .story { gap: 18px; }
+:global(html:not(.lp-js)) .storyItem {
+  grid-area: auto;
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+:global(html:not(.lp-js)) .storyItem + .storyItem {
+  padding-top: 18px;
+  border-top: 1px solid var(--lp-line-soft);
+}

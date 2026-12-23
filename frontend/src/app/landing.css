@@ -604,7 +604,6 @@
   margin-top: 26px;
 }
 
-.lp-js .lp-flow-step { opacity: 0; transform: translateX(-10px); }
 .lp-js .lp-chip { opacity: 0; transform: translateY(6px); }
 .lp-js .lp-extract-step { opacity: 0; transform: translateY(10px); }
 .lp-js .lp-next-q { opacity: 0; transform: translateY(8px); }
@@ -646,70 +645,10 @@
 }
 .lp-feature p { margin-top: 7px; font-size: 0.92rem; }
 
-/* --- Pipeline flow (SVG path drawing) ------------------------------------ */
+/* --- Step labels (resume intelligence) ---------------------------------- */
 
-.lp-flow {
-  position: relative;
-  padding: 26px;
-  border: 1px solid var(--lp-line);
-  border-radius: var(--lp-radius-lg);
-  background: linear-gradient(180deg, #fff, #f7fafd);
-  box-shadow: var(--lp-shadow);
-}
-.lp-flow-list { display: grid; gap: 0; position: relative; }
-.lp-flow-step {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
-  gap: 14px;
-  align-items: center;
-  padding: 11px 0;
-  transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
-  transition-delay: calc(var(--lp-i) * 160ms);
-}
-.is-visible .lp-flow-step { opacity: 1; transform: none; }
-.lp-flow-node {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--lp-muted);
-  background: #fff;
-  border: 1px solid var(--lp-line);
-  font-family: var(--lp-display);
-  position: relative;
-  z-index: 1;
-}
-.lp-flow-step[data-accent="true"] .lp-flow-node {
-  background: var(--lp-grad);
-  border-color: transparent;
-  color: #fff;
-}
 .lp-flow-label { font-size: 0.95rem; font-weight: 550; color: var(--lp-ink); }
 .lp-flow-sub { font-size: 0.8rem; color: var(--lp-muted); margin-top: 2px; }
-
-.lp-flow-line {
-  position: absolute;
-  left: 17px;
-  top: 24px;
-  bottom: 24px;
-  width: 2px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--lp-line);
-}
-.lp-flow-line::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--lp-grad);
-  transform: scaleY(0);
-  transform-origin: top;
-  transition: transform 1.5s cubic-bezier(0.4, 0, 0.2, 1) 0.15s;
-}
-.is-visible .lp-flow-line::after { transform: scaleY(1); }
 
 /* --- Resume intelligence ------------------------------------------------- */
 
@@ -1442,14 +1381,12 @@
     transition-delay: 0ms !important;
   }
   .lp-reveal,
-  .lp-flow-step,
   .lp-chip,
   .lp-extract-step,
   .lp-next-q {
     opacity: 1 !important;
     transform: none !important;
   }
-  .lp-flow-line::after,
   .lp-bar i,
   .lp-graph-fill { transform: none !important; }
   .lp-graph-edge { stroke-dashoffset: 0 !important; }
