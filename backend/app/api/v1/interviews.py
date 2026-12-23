@@ -554,10 +554,13 @@ def complete_interview(
         raise HTTPException(status_code=409, detail="Interview cannot be completed from its current state")
 
     interview_repository.mark_completed(session, interview_id)
+    # The completion is saved before any model call, so it stands even if the
+    # assessment below fails or the request is interrupted.
+    session.commit()
 
     service = InterviewTurnService.load(session, interview_id)
     turns = interview_repository.get_turns(session, interview_id)
-    return InterviewStateResponse(
+    response = InterviewStateResponse(
         interview_id=interview.id,
         candidate_id=interview.candidate_id,
         resume_id=interview.resume_id,
@@ -568,6 +571,28 @@ def complete_interview(
         knowledge_state=service.knowledge_state,
         turns=[InterviewTurnResponse.model_validate(turn) for turn in turns],
     )
+    _assess_completed_interview(session, interview_id, interview.objective)
+    return response
+
+
+def _assess_completed_interview(session: Session, interview_id: str, objective: str) -> None:
+    """Create the final assessment right after completion, without ever failing completion.
+
+    When it fails the results page offers to try again (POST /assessment), which returns
+    the stored assessment if one was created after all, so retrying never duplicates.
+    """
+    try:
+        assessment_service.assess_interview(session, interview_id, objective)
+    except ValueError as exc:
+        session.rollback()
+        logger.info("No assessment created for interview %s: %s", interview_id, exc)
+    except Exception as exc:
+        session.rollback()
+        logger.warning(
+            "Automatic assessment failed for interview %s (%s); it can be retried from the results page.",
+            interview_id,
+            type(exc).__name__,
+        )
 
 
 @router.post("/{interview_id}/assessment", response_model=FinalAssessment)
@@ -591,13 +616,10 @@ def create_final_assessment(
         )
 
     try:
-        assessment = assessment_service.build_final_assessment(
-            session, interview_id, interview.objective
-        )
+        row = assessment_service.assess_interview(session, interview_id, interview.objective)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    row = assessment_repository.create_assessment(session, interview_id, assessment)
     return FinalAssessment.model_validate(row)
 
 

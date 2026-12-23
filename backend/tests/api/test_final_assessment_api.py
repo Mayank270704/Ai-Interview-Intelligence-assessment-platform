@@ -17,10 +17,12 @@ from app.core.security import get_current_user
 from app.db.base import Base
 from app.db.database import get_session
 from app.db.models import InterviewAssessment
-from app.db.repositories import candidate_repository, interview_repository
+from app.db.repositories import assessment_repository, candidate_repository, interview_repository
 from app.db.supabase_auth import AuthenticatedUser
 from app.main import app
+from app.services.interview import assessment_service
 from app.schemas.answer import AnswerAnalysis, ResumeClaimRelationship
+from app.schemas.assessment import FinalAssessment
 from app.schemas.interview_decision import InterviewDecision
 from app.schemas.question import GeneratedQuestion
 from app.schemas.resume import CandidateIdentity, CandidateProfile, Claim, Skill
@@ -217,12 +219,163 @@ def test_assessment_for_unknown_interview_returns_404(client: TestClient):
     assert response.status_code == 404
 
 
-def test_get_assessment_before_generation_returns_404(client: TestClient, mocked_ai):
+def test_get_assessment_returns_404_when_automatic_generation_failed(
+    client: TestClient, mocked_ai, monkeypatch
+):
+    monkeypatch.setattr(
+        assessment_service, "generate_assessment", MagicMock(side_effect=RuntimeError("boom"))
+    )
     started = _completed_interview(client)
 
     response = client.get(f"/api/v1/interviews/{started['interview_id']}/assessment")
 
     assert response.status_code == 404
+
+
+# --- Automatic assessment on completion ---------------------------------------------
+
+
+def test_completing_an_interview_creates_its_assessment(
+    client: TestClient, api_session: Session, mocked_ai
+):
+    started = _completed_interview(client)
+
+    response = client.get(f"/api/v1/interviews/{started['interview_id']}/assessment")
+
+    assert response.status_code == 200
+    assert response.json()["turns_assessed"] == 1
+    assert api_session.query(InterviewAssessment).count() == 1
+
+
+def test_completion_is_saved_and_no_transaction_is_open_during_the_model_call(
+    client: TestClient, api_session: Session, mocked_ai, monkeypatch
+):
+    real_generate = assessment_service.generate_assessment
+    seen: dict = {}
+
+    def observing_generate(interview_id, objective, inputs):
+        seen["in_transaction"] = api_session.in_transaction()
+        seen["status"] = interview_repository.get_interview(api_session, interview_id).status
+        api_session.rollback()
+        return real_generate(interview_id, objective, inputs)
+
+    monkeypatch.setattr(assessment_service, "generate_assessment", observing_generate)
+    _completed_interview(client)
+
+    assert seen == {"in_transaction": False, "status": "completed"}
+    assert api_session.query(InterviewAssessment).count() == 1
+
+
+def test_a_failed_automatic_assessment_still_completes_and_can_be_retried(
+    client: TestClient, api_session: Session, mocked_ai, monkeypatch
+):
+    real_generate = assessment_service.generate_assessment
+    monkeypatch.setattr(
+        assessment_service, "generate_assessment", MagicMock(side_effect=RuntimeError("Gemini down"))
+    )
+    started = _completed_interview(client)
+    interview_id = started["interview_id"]
+
+    assert client.get(f"/api/v1/interviews/{interview_id}").json()["status"] == "completed"
+    assert api_session.query(InterviewAssessment).count() == 0
+
+    monkeypatch.setattr(assessment_service, "generate_assessment", real_generate)
+    retried = client.post(f"/api/v1/interviews/{interview_id}/assessment")
+    again = client.post(f"/api/v1/interviews/{interview_id}/assessment")
+
+    assert retried.status_code == 200
+    assert again.json()["overall_score"] == retried.json()["overall_score"]
+    assert api_session.query(InterviewAssessment).count() == 1
+
+
+def test_completing_without_answers_completes_without_an_assessment(
+    client: TestClient, api_session: Session, mocked_ai
+):
+    candidate = client.post("/api/v1/candidates", json={"full_name": "Jane Doe"}).json()
+    resume = client.post(
+        "/api/v1/resumes",
+        json={"candidate_id": candidate["id"], "profile": _profile().model_dump(mode="json")},
+    ).json()
+    started = client.post(
+        "/api/v1/interviews",
+        json={"resume_id": resume["resume_id"], "objective": "Machine Learning"},
+    ).json()
+
+    response = client.post(f"/api/v1/interviews/{started['interview_id']}/complete")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "completed"
+    assert api_session.query(InterviewAssessment).count() == 0
+
+
+def test_a_concurrent_save_returns_the_stored_assessment_instead_of_a_duplicate(
+    client: TestClient, api_session: Session, mocked_ai, monkeypatch
+):
+    started = _completed_interview(client)
+    interview_id = started["interview_id"]
+    stored = client.get(f"/api/v1/interviews/{interview_id}/assessment").json()
+
+    # The other request's row exists, but this request checked before it was committed.
+    real_get = assessment_repository.get_assessment
+    calls = {"count": 0}
+
+    def get_missing_once(session, wanted_id):
+        calls["count"] += 1
+        return None if calls["count"] == 1 else real_get(session, wanted_id)
+
+    monkeypatch.setattr(assessment_repository, "get_assessment", get_missing_once)
+    duplicate = FinalAssessment.model_validate({**stored, "overall_score": 1, "created_at": None})
+
+    row = assessment_service.save_assessment_once(api_session, interview_id, duplicate)
+
+    assert row.overall_score == stored["overall_score"]
+    assert api_session.query(InterviewAssessment).count() == 1
+
+
+def test_the_analyser_is_given_the_concepts_tracked_so_far(client: TestClient, mocked_ai):
+    mocked_ai["generate_question"].side_effect = [
+        _question("How did you build the sentiment model?", "Machine Learning"),
+        _question("Which tokenizer did you use?", "tokenization", "DEEPEN"),
+        _question("Why that tokenizer?", "tokenization", "DEEPEN"),
+    ]
+    candidate = client.post("/api/v1/candidates", json={"full_name": "Jane Doe"}).json()
+    resume = client.post(
+        "/api/v1/resumes",
+        json={"candidate_id": candidate["id"], "profile": _profile().model_dump(mode="json")},
+    ).json()
+    started = client.post(
+        "/api/v1/interviews",
+        json={"resume_id": resume["resume_id"], "objective": "Machine Learning"},
+    ).json()
+    first = client.post(
+        f"/api/v1/interviews/{started['interview_id']}/answers",
+        json={"turn_id": started["turn_id"], "answer": "I fine-tuned BERT."},
+    ).json()
+    client.post(
+        f"/api/v1/interviews/{started['interview_id']}/answers",
+        json={"turn_id": first["next_turn_id"], "answer": "WordPiece."},
+    )
+
+    first_call, second_call = mocked_ai["analyze_answer"].call_args_list
+    assert first_call.kwargs["known_concepts"] == []
+    assert second_call.kwargs["known_concepts"] == ["fine_tuning", "tokenization"]
+
+
+def test_stale_running_notes_are_rebuilt_from_the_latest_state_on_load(
+    client: TestClient, api_session: Session, mocked_ai
+):
+    started = _completed_interview(client)
+    turn = interview_repository.get_turns(api_session, started["interview_id"])[0]
+    turn.knowledge_state = {
+        **turn.knowledge_state,
+        "summary": "Needs follow-up: fine_tuning.",
+    }
+    api_session.commit()
+
+    body = client.get(f"/api/v1/interviews/{started['interview_id']}").json()
+
+    assert "Needs follow-up: fine_tuning" not in body["knowledge_state"]["summary"]
+    assert "Needs follow-up: tokenization." in body["knowledge_state"]["summary"]
 
 
 def test_get_assessment_for_unknown_interview_returns_404(client: TestClient):
