@@ -117,7 +117,15 @@ export function AnswerFeedback({ feedback, turnNumber }: { feedback: Feedback | 
               <li key={`${claim.claim}|${claim.relationship}`}>
                 <StatusTag tone={claim.tone}>{claim.relationship}</StatusTag>
                 <span className={styles.claimText}>{claim.claim}</span>
-                {claim.note && <span className={styles.claimNote}>{claim.note}</span>}
+                {claim.note && (
+                  <span className={styles.claimNote}>
+                    {claim.quoted ? (
+                      <>From your answer: &ldquo;{claim.note}&rdquo;</>
+                    ) : (
+                      <>Interviewer&rsquo;s note: {claim.note}</>
+                    )}
+                  </span>
+                )}
               </li>
             ))}
           </ul>

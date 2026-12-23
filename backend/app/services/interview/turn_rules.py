@@ -244,36 +244,109 @@ def next_topic(
 
 _STOP_WORDS = frozenset(
     "the a an of on in for with and to from using used use built build my your our over by at as into "
-    "via was were is are it its this that their his her".split()
+    "via was were is are it its this that their his her not".split()
 )
 # Share of a claim's content words a question must contain to name the claim directly.
 NAMED_CLAIM_COVERAGE = 0.75
 
 
+def _stem(word: str) -> str:
+    """A rough common stem, so that "logged", "logging" and "logs" all read "log"."""
+    if word.isdigit():
+        return word
+    if word.endswith("ings") and len(word) >= 7:
+        word = word[:-1]
+    if word.endswith("ing") and len(word) >= 6:
+        word = word[:-3]
+    elif word.endswith("ed") and len(word) >= 6:
+        word = word[:-2]
+    elif word.endswith("es") and word[:-2].endswith(("s", "x", "z", "ch", "sh")):
+        word = word[:-2]
+    elif word.endswith("s") and not word.endswith("ss") and len(word) > 3:
+        word = word[:-1]
+    if word.endswith("e") and len(word) > 3:
+        word = word[:-1]
+    if len(word) > 3 and word[-1] == word[-2] and word[-1] not in "aeiou":
+        word = word[:-1]
+    return word[:5]
+
+
+# Thousands separators inside a number: "15,886" is one number, not "15" and "886".
+_DIGIT_GROUPS = re.compile(r"(?<=\d)[,_](?=\d{3}\b)")
+# Shared content words a distinctive number needs alongside it to name a claim.
+NUMBER_COMPANIONS = 3
+
+
 def _content_words(text: str) -> set[str]:
     """Words that carry meaning, cut to a common stem ("chunked", "chunking" -> "chunk")."""
-    words = re.findall(r"[a-z0-9]+", text.lower())
-    return {word[:5] for word in words if word not in _STOP_WORDS and (len(word) >= 3 or word.isdigit())}
+    words = re.findall(r"[a-z0-9]+", _DIGIT_GROUPS.sub("", text.lower()))
+    return {_stem(word) for word in words if word not in _STOP_WORDS and (len(word) >= 3 or word.isdigit())}
+
+
+def _distinctive_number(word: str) -> bool:
+    """A number specific enough to point at one claim: 15886 or 92.5, not 100, 6000 or 2024."""
+    if not word.isdigit() or len(word) < 3 or word.endswith("00"):
+        return False
+    return not (len(word) == 4 and 1900 <= int(word) <= 2099)
+
+
+def _names_claim(claim_words: set[str], said: set[str]) -> bool:
+    """Whether text with these content words names a claim with claim_words.
+
+    Either it covers NAMED_CLAIM_COVERAGE of the claim's words (and at least two), or
+    it repeats one of the claim's distinctive numbers together with at least
+    NUMBER_COMPANIONS of its other words: "the 15,886 job postings ... the multi-page
+    layout" names "Built a multi-page dashboard on 15,886 job postings".
+    """
+    shared = claim_words & said
+    if len(claim_words) >= 2 and len(shared) >= 2 and len(shared) / len(claim_words) >= NAMED_CLAIM_COVERAGE:
+        return True
+    numbers = {word for word in shared if _distinctive_number(word)}
+    return bool(numbers) and len(shared - numbers) >= NUMBER_COMPANIONS
+
+
+def claim_for_text(text: str | None, profile: CandidateProfile | None) -> Claim | None:
+    """The resume claim a free-text reference to one means.
+
+    The same words, ignoring case and punctuation; otherwise, among the claims the
+    text names (see _names_claim), the one whose content words it covers best.
+    """
+    if not text or profile is None:
+        return None
+
+    def plain(value: str) -> str:
+        return " ".join(re.findall(r"[a-z0-9]+", value.lower()))
+
+    target = plain(text)
+    exact = next((claim for claim in profile.claims if plain(claim.claim_text) == target), None)
+    if exact is not None:
+        return exact
+    said = _content_words(text)
+    best, best_share = None, 0.0
+    for claim in profile.claims:
+        words = _content_words(claim.claim_text)
+        if not _names_claim(words, said):
+            continue
+        share = len(words & said) / len(words)
+        if share > best_share:
+            best, best_share = claim, share
+    return best
 
 
 def claims_named_in(question: str, profile: CandidateProfile | None, exclude: str | None = None) -> list[str]:
     """Ids of the resume claims a question's text asks about directly.
 
-    A claim counts when the question contains at least NAMED_CLAIM_COVERAGE of its
-    content words, and at least two of them: "how you chunked the 300 pages of PDF
-    notes" names "Chunked 300 pages of PDF notes".
+    See _names_claim: "how you chunked the 300 pages of PDF notes" names "Chunked
+    300 pages of PDF notes".
     """
     if profile is None:
         return []
     asked = _content_words(question)
-    named = []
-    for claim in profile.claims:
-        words = _content_words(claim.claim_text)
-        if claim.identity == exclude or len(words) < 2:
-            continue
-        if len(words & asked) >= 2 and len(words & asked) / len(words) >= NAMED_CLAIM_COVERAGE:
-            named.append(claim.identity)
-    return named
+    return [
+        claim.identity
+        for claim in profile.claims
+        if claim.identity != exclude and _names_claim(_content_words(claim.claim_text), asked)
+    ]
 
 
 def opening_claim(profile: CandidateProfile | None) -> Claim | None:

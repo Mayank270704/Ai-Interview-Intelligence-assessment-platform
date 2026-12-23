@@ -279,7 +279,7 @@ def test_resume_claims_are_verified_and_accumulated_through_the_service():
         ResumeClaimRelationship(
             claim_text=claim_text,
             relationship="supports",
-            evidence="Described the baseline the 18% was measured against.",
+            evidence="The baseline was the previous production model.",
         )
     ]
     service.answer_analyzer.llm_client.generate_structured.side_effect = [
@@ -287,7 +287,7 @@ def test_resume_claims_are_verified_and_accumulated_through_the_service():
         second_analysis,
     ]
 
-    service.submit_answer("We measured against the baseline.")
+    service.submit_answer("We reported an 18% lift on the validation set, measured against the baseline.")
     after_first = service.knowledge_state.claim_verifications
     assert [entry.claim_text for entry in after_first] == [claim_text]
     assert after_first[0].status == "supported"
@@ -296,11 +296,8 @@ def test_resume_claims_are_verified_and_accumulated_through_the_service():
     verifications = service.knowledge_state.claim_verifications
     assert len(verifications) == 1
     assert verifications[0].confidence == "high"
-    assert "Reported an 18% lift on the validation set." in verifications[0].evidence
-    assert (
-        "Described the baseline the 18% was measured against."
-        in verifications[0].evidence
-    )
+    assert "reported an 18% lift on the validation set" in verifications[0].evidence
+    assert "The baseline was the previous production model" in verifications[0].evidence
 
     brain_kwargs = service.brain.reasoning_engine.decide_next_action.call_args.kwargs
     assert brain_kwargs["knowledge_state"] is service.knowledge_state
@@ -333,7 +330,7 @@ def test_sufficiently_supported_claim_is_resolved():
     )
 
     _ask_about(service, ACCURACY_CLAIM)
-    service.submit_answer("We measured an 18% lift against the baseline.")
+    service.submit_answer("We reported an 18% lift on the validation set, measured against the baseline.")
 
     pending = service.brain.conversation_state.pending_claims
     assert ACCURACY_CLAIM not in pending
@@ -388,7 +385,7 @@ def test_conflicting_claim_returns_to_pending_with_evidence_preserved():
     ]
 
     _ask_about(service, ACCURACY_CLAIM)
-    service.submit_answer("We measured an 18% lift against the baseline.")
+    service.submit_answer("We reported an 18% lift on the validation set, measured against the baseline.")
     assert ACCURACY_CLAIM not in service.brain.conversation_state.pending_claims
 
     _ask_about(service, ACCURACY_CLAIM)
@@ -396,7 +393,7 @@ def test_conflicting_claim_returns_to_pending_with_evidence_preserved():
 
     verification = service.knowledge_state.claim_verifications[0]
     assert verification.status == "unsupported"
-    assert "Reported an 18% lift on the validation set." in verification.evidence
+    assert "reported an 18% lift on the validation set" in verification.evidence
     assert "Could not say how the 18% was measured." in verification.evidence
     assert ACCURACY_CLAIM in service.brain.conversation_state.pending_claims
 
@@ -433,7 +430,7 @@ def test_claims_are_tracked_independently_across_turns():
     ]
 
     _ask_about(service, ACCURACY_CLAIM)
-    service.submit_answer("We measured an 18% lift against the baseline.")
+    service.submit_answer("We reported an 18% lift on the validation set, measured against the baseline.")
     _ask_about(service, TEAM_CLAIM)
     service.submit_answer("I worked with a few other engineers.")
 
@@ -456,7 +453,7 @@ def test_brain_receives_the_updated_pending_claims():
     )
 
     _ask_about(service, ACCURACY_CLAIM)
-    service.submit_answer("We measured an 18% lift against the baseline.")
+    service.submit_answer("We reported an 18% lift on the validation set, measured against the baseline.")
 
     brain_kwargs = service.brain.reasoning_engine.decide_next_action.call_args.kwargs
     assert brain_kwargs["pending_claims"] == [TEAM_CLAIM]

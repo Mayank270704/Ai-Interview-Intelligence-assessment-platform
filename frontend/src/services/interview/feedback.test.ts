@@ -7,6 +7,7 @@ import ReactDOMServer from "react-dom/server";
 import {
   MIN_HIGHLIGHT_WORDS,
   PLACEHOLDERS,
+  quoteFromAnswer,
   type TurnWithFeedback,
   highlightAnswer,
   humanise,
@@ -367,10 +368,10 @@ test("resume claims: unrelated and incomplete entries are left out; known relati
     })
   );
   assert.deepEqual(result.feedback?.claims, [
-    { claim: "Cut p95 latency by 75%", relationship: "Supports the claim", tone: "supported", note: "Describes the same caching change." },
-    { claim: "Led a team of five", relationship: "Contradicts the claim", tone: "unsupported", note: null },
-    { claim: "Built the search service", relationship: "Clarifies the claim", tone: "neutral", note: null },
-    { claim: "Wrote the API", relationship: "Partly supports", tone: "neutral", note: null },
+    { claim: "Cut p95 latency by 75%", relationship: "Supports the claim", tone: "supported", note: "Describes the same caching change.", quoted: false },
+    { claim: "Led a team of five", relationship: "Contradicts the claim", tone: "unsupported", note: null, quoted: false },
+    { claim: "Built the search service", relationship: "Clarifies the claim", tone: "neutral", note: null, quoted: false },
+    { claim: "Wrote the API", relationship: "Partly supports", tone: "neutral", note: null, quoted: false },
   ]);
 });
 
@@ -381,9 +382,9 @@ test("resume claims: a vague or off-topic answer's support or contradiction read
     { claim_text: "Built the search service", relationship: "clarifies", evidence: null },
   ];
   const expected = [
-    { claim: "Combined FAISS and BM25 search", relationship: "Not verified", tone: "neutral", note: "Gave a vague answer." },
-    { claim: "Cut p95 latency by 75%", relationship: "Not verified", tone: "neutral", note: null },
-    { claim: "Built the search service", relationship: "Clarifies the claim", tone: "neutral", note: null },
+    { claim: "Combined FAISS and BM25 search", relationship: "Not verified", tone: "neutral", note: "Gave a vague answer.", quoted: false },
+    { claim: "Cut p95 latency by 75%", relationship: "Not verified", tone: "neutral", note: null, quoted: false },
+    { claim: "Built the search service", relationship: "Clarifies the claim", tone: "neutral", note: null, quoted: false },
   ];
   for (const overrides of [{ completeness: "vague" }, { answer_relevance: "off_topic" }]) {
     const result = readTurnFeedback(turn({ answer_analysis: analysis({ ...overrides, resume_claim_relationships: links }) }));
@@ -398,7 +399,7 @@ test("resume claims: a vague or off-topic answer's support or contradiction read
     })
   );
   assert.deepEqual(stored.feedback?.claims, [
-    { claim: "Combined FAISS and BM25 search", relationship: "Not verified", tone: "neutral", note: null },
+    { claim: "Combined FAISS and BM25 search", relationship: "Not verified", tone: "neutral", note: null, quoted: false },
   ]);
 });
 
@@ -418,9 +419,9 @@ test("resume claims: a repeated claim and relationship is listed once, keeping t
     })
   );
   assert.deepEqual(result.feedback?.claims, [
-    { claim: "Cut p95 latency by 75%", relationship: "Supports the claim", tone: "supported", note: "First note." },
-    { claim: "Cut p95 latency by 75%", relationship: "Clarifies the claim", tone: "neutral", note: "Different relationship." },
-    { claim: "Wrote the API", relationship: "Partly supports", tone: "neutral", note: null },
+    { claim: "Cut p95 latency by 75%", relationship: "Supports the claim", tone: "supported", note: "First note.", quoted: false },
+    { claim: "Cut p95 latency by 75%", relationship: "Clarifies the claim", tone: "neutral", note: "Different relationship.", quoted: false },
+    { claim: "Wrote the API", relationship: "Partly supports", tone: "neutral", note: null, quoted: false },
   ]);
   // The rendered list key (claim|relationship) is therefore unique.
   const keys = result.feedback!.claims.map((c) => `${c.claim}|${c.relationship}`);
@@ -555,6 +556,83 @@ test("regular-expression characters in evidence are treated literally", () => {
     "(a+b)* caching [per user] and $HOME",
   ]);
   assert.deepEqual(marked(highlightAnswer(answer, [".* caching .* and .*"]).segments), []);
+});
+
+/* --- Quoted claim evidence -------------------------------------------------------- */
+
+const CLAIM_ANSWER =
+  "I built it in Streamlit, with one home page and five analysis pages. When a student posts a query " +
+  "to the /ask endpoint I transform it with the same vectorizer, and below the threshold the query " +
+  "is saved in a PostgreSQL table.";
+
+function claimLinks(evidence: string, relationship = "supports") {
+  return (
+    readTurnFeedback(
+      turn({
+        answer: CLAIM_ANSWER,
+        answer_analysis: analysis({
+          resume_claim_relationships: [{ claim_text: "Built a multi-page dashboard", relationship, evidence }],
+        }),
+      })
+    ).feedback?.claims ?? []
+  );
+}
+
+test("claim evidence found in the answer is quoted in the answer's own words", () => {
+  assert.deepEqual(claimLinks("the query is saved in a PostgreSQL table."), [
+    {
+      claim: "Built a multi-page dashboard",
+      relationship: "Supports the claim",
+      tone: "supported",
+      note: "the query is saved in a PostgreSQL table",
+      quoted: true,
+    },
+  ]);
+  // Case, spacing, punctuation and quote-mark style don't matter.
+  const [link] = claimLinks("\u201CI BUILT it in Streamlit with one   home page\u201D");
+  assert.equal(link.quoted, true);
+  assert.equal(link.note, "I built it in Streamlit, with one home page");
+});
+
+test("support keeps only the excerpts that really are in the answer", () => {
+  const evidence = "I built it in Streamlit with one home page and five analysis pages... exploring the 15,886 job postings";
+  const [link] = claimLinks(evidence);
+  assert.equal(link.quoted, true);
+  assert.equal(link.note, "I built it in Streamlit, with one home page and five analysis pages");
+  // Every excerpt real: all of them are shown, joined by an ellipsis.
+  const [both] = claimLinks("five analysis pages\u2026 saved in a PostgreSQL table");
+  assert.equal(both.note, "five analysis pages \u2026 saved in a PostgreSQL table");
+});
+
+test("other claim notes are quoted only when all of them is in the answer", () => {
+  const [partial] = claimLinks("five analysis pages... exploring the 15,886 job postings", "clarifies");
+  assert.equal(partial.quoted, false);
+  assert.equal(partial.note, "five analysis pages... exploring the 15,886 job postings");
+  const [whole] = claimLinks("five analysis pages", "clarifies");
+  assert.equal(whole.quoted, true);
+});
+
+test("claim evidence that isn't in the answer stays the interviewer's note, never a quotation", () => {
+  for (const evidence of [
+    "Candidate stated that unanswered queries are logged to PostgreSQL.",
+    "exploring the 15,886 job postings",
+    "saved in a PostgreSQL tab",
+    "Streamlit",
+  ]) {
+    const [link] = claimLinks(evidence);
+    assert.equal(link.quoted, false, evidence);
+    assert.equal(link.note, evidence);
+  }
+});
+
+test("quoteFromAnswer matches whole words only and reads literal dots as punctuation", () => {
+  assert.deepEqual(quoteFromAnswer("We used caching heavily.", "used cach"), { excerpts: [], complete: false });
+  assert.deepEqual(quoteFromAnswer("We used caching heavily.", "used caching"), { excerpts: ["used caching"], complete: true });
+  assert.deepEqual(quoteFromAnswer("we used SELECT ... FOR UPDATE on the row", "SELECT ... FOR UPDATE on the row"), {
+    excerpts: ["SELECT ... FOR UPDATE on the row"],
+    complete: true,
+  });
+  assert.deepEqual(quoteFromAnswer("We used caching heavily.", "\u2026"), { excerpts: [], complete: false });
 });
 
 /* --- Safe rendering ------------------------------------------------------------- */

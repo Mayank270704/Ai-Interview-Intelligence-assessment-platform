@@ -331,3 +331,133 @@ def test_every_claim_a_question_names_counts_as_tested():
     service.submit_answer("I picked three conv layers after trying two and four.")
     tested = {claim.identity for claim in service.knowledge_state.claim_verifications if claim.tested}
     assert leaf.identity in tested
+
+
+def test_different_word_forms_still_name_a_claim():
+    profile = _profile()
+    profile.claims.append(_claim("Logged unanswered questions to PostgreSQL", "StudyBuddy RAG app"))
+    question = "How does your app handle logging the unanswered questions into PostgreSQL?"
+    assert turn_rules.claims_named_in(question, profile) == [profile.claims[-1].identity]
+
+
+# --- Resolving the brain's claim text ---------------------------------------------
+
+
+def test_a_claim_is_found_from_the_brains_own_wording():
+    profile = _profile()
+    leaf = profile.claims[2]
+    assert turn_rules.claim_for_text("trained a CNN for leaf disease.", profile) is leaf
+    assert turn_rules.claim_for_text('"Trained a CNN for leaf diseases"', profile) is leaf
+    assert turn_rules.claim_for_text("The CNN they trained for leaf disease detection", profile) is leaf
+
+
+def test_no_claim_is_guessed_from_a_loose_reference():
+    profile = _profile()
+    assert turn_rules.claim_for_text("Their experience with Kubernetes", profile) is None
+    assert turn_rules.claim_for_text("the model", profile) is None
+    assert turn_rules.claim_for_text("", profile) is None
+    assert turn_rules.claim_for_text("Trained a CNN for leaf disease", None) is None
+
+
+def test_a_reworded_claim_decision_still_marks_its_claim_asked_and_tested():
+    service = _service()
+    leaf = service.candidate_profile.claims[2]
+    service.brain.reasoning_engine.decide_next_action = MagicMock(
+        return_value=InterviewDecision(
+            action="INVESTIGATE_CLAIM",
+            target_concept="LeafScan",
+            resume_claim_to_investigate="trained a CNN for leaf diseases.",
+            reasoning="Check the LeafScan claim.",
+            difficulty_direction="maintain",
+            confidence="medium",
+        )
+    )
+    question = service.submit_answer("Answer.")
+    assert question.resume_claim_id == leaf.identity
+
+    service.submit_answer("I trained a small CNN on 4 classes of leaf images.")
+    tested = {claim.identity for claim in service.knowledge_state.claim_verifications if claim.tested}
+    assert leaf.identity in tested
+
+
+def test_the_analyzer_must_quote_claim_evidence_from_the_answer():
+    from app.ai.answer_intelligence import answer_analyzer
+    from app.schemas.answer import ResumeClaimRelationship
+
+    source = open(answer_analyzer.__file__, encoding="utf-8").read()
+    assert "copied word for word from the answer" in source
+    description = ResumeClaimRelationship.model_fields["evidence"].description
+    assert "quoted exactly" in description and "never resume text" in description
+
+
+# --- A distinctive number names a claim ---------------------------------------------
+
+DASHBOARD_CLAIM = "Built a multi-page dashboard on 15,886 job postings from about 6,000 companies"
+DASHBOARD_QUESTION = (
+    "Moving on to your Job Market Intelligence Dashboard project, could you walk me through how you "
+    "structured the multi-page layout and what specific metrics or views you decided to include to help "
+    "users explore the 15,886 job postings effectively?"
+)
+
+
+def _dashboard_profile() -> CandidateProfile:
+    profile = _profile()
+    profile.projects.append(Project(name="Job Market Intelligence Dashboard"))
+    profile.claims.append(_claim(DASHBOARD_CLAIM, "Job Market Intelligence Dashboard"))
+    return profile
+
+
+def test_a_question_on_a_new_topic_that_names_a_claim_counts_it_as_asked_and_tested():
+    """The real case: 7 of 11 words (64%) used to leave this claim "Not tested"."""
+    service = _service()
+    service.candidate_profile = _dashboard_profile()
+    dashboard = service.candidate_profile.claims[-1]
+    service.brain.reasoning_engine.decide_next_action = MagicMock(
+        return_value=InterviewDecision(
+            action="CHANGE_TOPIC",
+            target_concept="Job Market Intelligence Dashboard",
+            next_topic="Job Market Intelligence Dashboard",
+            reasoning="Move to another project.",
+            difficulty_direction="maintain",
+            confidence="medium",
+        )
+    )
+    service.question_generator.generate_question = MagicMock(
+        side_effect=lambda **kwargs: GeneratedQuestion(
+            question=DASHBOARD_QUESTION,
+            target_concept="Job Market Intelligence Dashboard",
+            difficulty=kwargs["difficulty"],
+            intent=kwargs["decision"].action,
+        )
+    )
+
+    question = service.submit_answer("Answer.")
+    assert question.question == DASHBOARD_QUESTION
+    assert dashboard.identity in [question.resume_claim_id, *question.named_claim_ids]
+
+    service.submit_answer("I built it in Streamlit with one home page and five analysis pages.")
+    verification = next(
+        claim for claim in service.knowledge_state.claim_verifications if claim.identity == dashboard.identity
+    )
+    assert verification.tested is True
+
+
+def test_a_shared_common_number_or_general_words_do_not_name_the_claim():
+    profile = _dashboard_profile()
+    dashboard = profile.claims[-1].identity
+    for question in (
+        "How would your API handle 6,000 requests a minute?",
+        "What would you put on a dashboard for job postings?",
+        "Which companies posted the most jobs on your multi-page dashboard?",
+        "What does the number 15,886 refer to?",
+        "In 2024, how many companies did you track?",
+    ):
+        assert dashboard not in turn_rules.claims_named_in(question, profile), question
+
+
+def test_numbers_with_thousands_separators_are_one_number():
+    assert "15886" in turn_rules._content_words("15,886 job postings")
+    assert not turn_rules._distinctive_number("6000")
+    assert not turn_rules._distinctive_number("2024")
+    assert not turn_rules._distinctive_number("92")
+    assert turn_rules._distinctive_number("15886")

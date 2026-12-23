@@ -255,7 +255,7 @@ class InterviewTurnService:
             knowledge_state=self.knowledge_state,
             current_topic=asked_question.target_concept,
         )
-        decision = self._apply_turn_rules(decision, asked_question, dont_know)
+        decision = self._apply_turn_rules(self._resolve_claim(decision), asked_question, dont_know)
 
         self.difficulty = self._select_difficulty(decision.difficulty_direction)
 
@@ -271,6 +271,19 @@ class InterviewTurnService:
             early_career=self.early_career,
         )
         return decision, self._with_claim_ids(question, decision)
+
+    def _resolve_claim(self, decision: InterviewDecision) -> InterviewDecision:
+        """Give a claim decision its claim's id.
+
+        The brain names the claim in its own words and resolves only an exact match
+        among the claims still pending. A reworded claim, or one already resolved, is
+        still the claim the next question asks about, so it is found among all the
+        resume claims; otherwise the question would show it as not tested.
+        """
+        if decision.action != "INVESTIGATE_CLAIM" or decision.resume_claim_id:
+            return decision
+        claim = turn_rules.claim_for_text(decision.resume_claim_to_investigate, self.candidate_profile)
+        return decision if claim is None else decision.model_copy(update={"resume_claim_id": claim.identity})
 
     def _with_claim_ids(self, question: GeneratedQuestion, decision: InterviewDecision) -> GeneratedQuestion:
         """The claims this question asks about directly: the one its decision aimed at, if

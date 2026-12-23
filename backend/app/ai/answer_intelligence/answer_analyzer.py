@@ -123,7 +123,10 @@ Resume claim relationship rules:
 - "supports" only when the answer backs the whole claim as written, and quote the part of
   the answer that does so in evidence. Supporting part of a claim does not support all of
   it: if the answer backs only part (one of several technologies, the work but not the
-  stated result), use "clarifies" and say in evidence which part it backs.
+  stated result), use "clarifies" and quote the part of the answer that backs it in evidence.
+- Claim evidence is always copied word for word from the answer: never resume text, a
+  paraphrase, or "the candidate said ...". The report shows it as a quotation and checks
+  that it appears in the answer.
 
 Assess the answer for:
 - technical correctness
@@ -174,4 +177,4 @@ Return valid JSON matching the AnswerAnalysis schema.
             raise
         except Exception as exc:
             raise ValueError(f"Failed to analyze answer: {exc}") from exc
-        return reconcile_claim_relationships(reconcile_analysis_concepts(analysis, known_concepts or []))
+        return reconcile_claim_relationships(reconcile_analysis_concepts(analysis, known_concepts or []), answer)

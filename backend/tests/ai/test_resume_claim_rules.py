@@ -153,3 +153,71 @@ def test_the_answer_prompt_says_partial_support_is_not_support():
     )
     assert "Supporting part of a claim does not support all of" in prompt
     assert "quote the part of\n  the answer" in prompt
+
+
+# --- Support must quote the answer itself ------------------------------------------
+
+DASHBOARD_ANSWER = (
+    "I built it in Streamlit, with one home page and five analysis pages. Each page has filters for city, "
+    "role and salary."
+)
+DASHBOARD_EVIDENCE = (
+    "I built it in Streamlit with one home page and five analysis pages... exploring the 15,886 job postings"
+)
+
+
+def test_support_keeps_only_the_excerpts_really_in_the_answer():
+    reconciled = reconcile_claim_relationships(_analysis("supports", DASHBOARD_EVIDENCE), DASHBOARD_ANSWER)
+    link = reconciled.resume_claim_relationships[0]
+    assert link.relationship == "supports"
+    # The answer's own words, punctuation included; the invented excerpt is gone.
+    assert link.evidence == "I built it in Streamlit, with one home page and five analysis pages"
+
+
+def test_support_with_no_real_quote_is_not_verified():
+    for evidence in (
+        "exploring the 15,886 job postings",
+        "The candidate explained the dashboard layout.",
+        "Streamlit",
+    ):
+        reconciled = reconcile_claim_relationships(_analysis("supports", evidence), DASHBOARD_ANSWER)
+        assert reconciled.resume_claim_relationships[0].relationship == NOT_VERIFIED, evidence
+
+
+def test_quotes_are_checked_ignoring_case_spacing_punctuation_and_quote_marks():
+    from app.ai.knowledge_intelligence.claims import quote_from_answer
+
+    assert quote_from_answer("\u201Ci BUILT it in streamlit  with one home page\u201D", DASHBOARD_ANSWER) == (
+        "I built it in Streamlit, with one home page"
+    )
+    assert quote_from_answer("'each page has filters for city role and salary.'", DASHBOARD_ANSWER) == (
+        "Each page has filters for city, role and salary"
+    )
+    # Literal dots in code are punctuation, not an ellipsis between excerpts.
+    assert quote_from_answer("SELECT ... FOR UPDATE on the row", "we used SELECT ... FOR UPDATE on the row") == (
+        "SELECT ... FOR UPDATE on the row"
+    )
+    # Whole words only.
+    assert quote_from_answer("built it in Stream", DASHBOARD_ANSWER) is None
+
+
+def test_other_relationships_keep_their_evidence():
+    for relationship in ("clarifies", "contradicts"):
+        reconciled = reconcile_claim_relationships(_analysis(relationship, DASHBOARD_EVIDENCE), DASHBOARD_ANSWER)
+        link = reconciled.resume_claim_relationships[0]
+        assert (link.relationship, link.evidence) == (relationship, DASHBOARD_EVIDENCE)
+
+
+def test_the_analyzer_checks_support_against_the_answer():
+    from unittest.mock import MagicMock
+
+    analyzer = AnswerAnalyzer()
+    analyzer.llm_client = MagicMock()
+    analyzer.llm_client.generate_structured.return_value = _analysis("supports", "exploring the 15,886 job postings")
+    invented = analyzer.analyze_answer(question="How did you build the dashboard?", answer=DASHBOARD_ANSWER)
+    assert invented.resume_claim_relationships[0].relationship == NOT_VERIFIED
+
+    analyzer.llm_client.generate_structured.return_value = _analysis("supports", DASHBOARD_EVIDENCE)
+    real = analyzer.analyze_answer(question="How did you build the dashboard?", answer=DASHBOARD_ANSWER)
+    assert real.resume_claim_relationships[0].relationship == "supports"
+    assert real.resume_claim_relationships[0].evidence.startswith("I built it in Streamlit,")

@@ -292,8 +292,8 @@ def test_claim_references_stay_stable_across_turns(session):
 
     service.start_interview()
     _ask_about_accuracy(service, profile)
-    service.submit_answer("We measured an 18% lift against the baseline.")
-    service.submit_answer("The baseline was the previous production model.")
+    service.submit_answer("We reported an 18% lift on the validation set, measured against the baseline.")
+    service.submit_answer("The baseline was the previous production model; we reported an 18% lift on the validation set.")
     session.commit()
 
     turns = interview_repository.get_turns(session, interview.id)
@@ -316,7 +316,7 @@ def test_interview_can_be_reloaded_after_the_service_is_recreated(session):
 
     service.start_interview()
     _ask_about_accuracy(service, profile)
-    next_question = service.submit_answer("We measured an 18% lift against the baseline.")
+    next_question = service.submit_answer("We reported an 18% lift on the validation set, measured against the baseline.")
     session.commit()
 
     restored = InterviewTurnService.load(session, interview.id)
@@ -350,8 +350,8 @@ def test_pending_claims_are_tracked_by_their_stable_claim_id(session):
 
     service.start_interview()
     _ask_about_accuracy(service, profile)
-    service.submit_answer("We measured an 18% lift against the baseline.")
-    service.submit_answer("The baseline was the previous production model.")
+    service.submit_answer("We reported an 18% lift on the validation set, measured against the baseline.")
+    service.submit_answer("The baseline was the previous production model; we reported an 18% lift on the validation set.")
     session.commit()
 
     assert service.brain.conversation_state.pending_claim_ids == [team_id]
@@ -402,14 +402,14 @@ def test_accumulated_evidence_survives_reloading_and_continues(session):
 
     service.start_interview()
     _ask_about_accuracy(service, profile)
-    service.submit_answer("We measured an 18% lift against the baseline.")
+    service.submit_answer("We reported an 18% lift on the validation set, measured against the baseline.")
     session.commit()
 
     restored = _mock_components(InterviewTurnService.load(session, interview.id))
     restored.answer_analyzer.llm_client.generate_structured.return_value = _analysis(
         ACCURACY_CLAIM
     )
-    restored.submit_answer("The baseline was the previous production model.")
+    restored.submit_answer("The baseline was the previous production model; we reported an 18% lift on the validation set.")
     session.commit()
 
     verifications = restored.knowledge_state.claim_verifications

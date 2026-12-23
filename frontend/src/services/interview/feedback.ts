@@ -48,6 +48,11 @@ export interface ClaimLink {
   relationship: string;
   tone: ClaimTone;
   note: string | null;
+  /**
+   * True only when the note is found word for word in this answer, so it can be
+   * shown as a quotation. Otherwise it is the interviewer's own wording.
+   */
+  quoted: boolean;
 }
 
 export interface AnswerFeedback {
@@ -248,7 +253,7 @@ function isInconclusive(analysis: Record<string, unknown>): boolean {
  * left out, and a repeated claim with the same relationship is listed once
  * (the first occurrence, with its own note).
  */
-function claimsFrom(value: unknown, inconclusive = false): ClaimLink[] {
+function claimsFrom(value: unknown, answer: string, inconclusive = false): ClaimLink[] {
   if (!Array.isArray(value)) {
     return [];
   }
@@ -272,11 +277,18 @@ function claimsFrom(value: unknown, inconclusive = false): ClaimLink[] {
       continue;
     }
     seen.add(key);
+    // A quotation shows only what the answer really says. Support keeps its real
+    // excerpts (the backend scores it on them); any other note is quoted only when
+    // all of it is in the answer, and otherwise stays the interviewer's own words.
+    const evidence = text(item.evidence);
+    const quote = evidence ? quoteFromAnswer(answer, evidence) : null;
+    const quoted = quote !== null && quote.excerpts.length > 0 && (quote.complete || kind === "supports");
     out.push({
       claim,
       relationship: label,
       tone: known ? known.tone : "neutral",
-      note: text(item.evidence),
+      note: quoted ? quote.excerpts.join(" \u2026 ") : evidence,
+      quoted,
     });
   }
   return out;
@@ -373,6 +385,60 @@ function needleFor(evidence: string): string | null {
 }
 
 const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+const QUOTE_WORD = /[\p{L}\p{N}]+/gu;
+const ELLIPSIS = /\s*(?:\u2026|\.{3})\s*/;
+/** Fewest words an excerpt needs to count as a quotation: one word matches by chance. */
+export const MIN_QUOTE_WORDS = 2;
+
+interface Word {
+  word: string;
+  start: number;
+  end: number;
+}
+
+function wordsOf(source: string): Word[] {
+  return [...source.matchAll(QUOTE_WORD)].map((match) => ({
+    word: match[0].toLocaleLowerCase(),
+    start: match.index ?? 0,
+    end: (match.index ?? 0) + match[0].length,
+  }));
+}
+
+/**
+ * The answer's own text for an excerpt found in it word for word, ignoring case,
+ * spacing, punctuation and quote marks; null when it isn't there.
+ */
+function findInAnswer(excerpt: string, answer: string, answerWords: Word[]): string | null {
+  const wanted = wordsOf(excerpt).map((w) => w.word);
+  if (wanted.length < MIN_QUOTE_WORDS) {
+    return null;
+  }
+  for (let start = 0; start + wanted.length <= answerWords.length; start += 1) {
+    if (wanted.every((word, i) => answerWords[start + i].word === word)) {
+      return answer.slice(answerWords[start].start, answerWords[start + wanted.length - 1].end);
+    }
+  }
+  return null;
+}
+
+/**
+ * The parts of a claim's evidence that really are in the answer, in the answer's
+ * own words (the same check the backend scores with). The evidence is read as one
+ * passage, or as excerpts joined by an ellipsis; complete is true when every excerpt
+ * was found.
+ */
+export function quoteFromAnswer(answer: string, evidence: string): { excerpts: string[]; complete: boolean } {
+  const answerWords = wordsOf(answer);
+  const whole = findInAnswer(evidence, answer, answerWords);
+  if (whole !== null) {
+    return { excerpts: [whole], complete: true };
+  }
+  const pieces = evidence.split(ELLIPSIS).filter((piece) => wordsOf(piece).length > 0);
+  const found = pieces.map((piece) => findInAnswer(piece, answer, answerWords));
+  const excerpts = found.filter((piece): piece is string => piece !== null);
+  return { excerpts, complete: excerpts.length > 0 && excerpts.length === pieces.length };
+}
 
 /**
  * Splits the answer into plain and highlighted segments. Only evidence found
@@ -499,7 +565,7 @@ export function readTurnFeedback(turn: TurnWithFeedback): TurnFeedback {
       .map(([, entry]) => entry);
     generalEvidence = textList(analysis.evidence);
     unsupportedClaims = textList(analysis.unsupported_claims);
-    claims = claimsFrom(analysis.resume_claim_relationships, isInconclusive(analysis));
+    claims = claimsFrom(analysis.resume_claim_relationships, answerText, isInconclusive(analysis));
   } else {
     // Fallback: the evaluation's strengths and gaps are the analysis's concept
     // lists (placeholders already removed); it has no concept notes or claims.

@@ -188,8 +188,9 @@ export function AssessmentReport({
               when asked about a claim leaves it not supported. If one of your answers contradicted a claim and a
               later answer supported it, the claim is marked &ldquo;Supported after correction&rdquo; and scores at
               most {CORRECTED_CLAIM_CAP}. A contradicted claim that was never corrected keeps its low score. Support
-              has to be shown: an answer that agrees with a claim without saying anything that backs it leaves the
-              claim not verified. A claim that only came up in an answer, without a question about it, is marked
+              has to be shown in your own words: an answer supports a claim only when the passage the interviewer
+              quotes for it is really in that answer (case, spacing and punctuation aside). Only those passages are
+              shown, and if none is, the claim is not verified by that answer. A claim that only came up in an answer, without a question about it, is marked
               &ldquo;Not tested&rdquo;: it is left out of this score and never listed as an area to improve. When
               no claim was asked about directly, this dimension isn&apos;t scored.
             </li>

@@ -21,7 +21,10 @@ class ResumeClaimRelationship(BaseModel):
     )
     evidence: Optional[str] = Field(
         None,
-        description="Evidence from the answer or resume that supports the relationship",
+        description=(
+            "The words in the candidate's answer that show the relationship, quoted exactly "
+            "as the candidate wrote them; never resume text or a paraphrase"
+        ),
     )
 
 
