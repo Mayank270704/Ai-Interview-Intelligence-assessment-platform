@@ -245,7 +245,9 @@
 }
 .lp-nav[data-scrolled="true"] {
   border-bottom-color: var(--lp-line);
-  background: rgba(255, 255, 255, 0.86);
+  /* Almost solid: over the dark sections a lighter white turned grey and let
+     the page text show through. */
+  background: rgba(255, 255, 255, 0.96);
   box-shadow: 0 1px 20px -8px rgba(8, 11, 20, 0.2);
 }
 .lp-nav-inner {
@@ -588,7 +590,9 @@
 
 .lp-statement {
   text-align: center;
-  padding-block: clamp(60px, 9vw, 116px);
+  /* At least 72px, like the other sections: less left the heading under the
+     sticky header after the Platform link on a phone. */
+  padding-block: clamp(72px, 9vw, 116px);
 }
 .lp-statement h2 {
   font-size: clamp(2.1rem, 4.6vw, 3.5rem);
