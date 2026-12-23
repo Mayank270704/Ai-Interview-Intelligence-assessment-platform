@@ -1,35 +1,42 @@
 "use client";
 
+import { useState, type CSSProperties, type PointerEvent } from "react";
+
+import {
+  BRAIN_ACTIONS,
+  CENTER,
+  CORE_RADIUS,
+  DEFAULT_ACTION,
+  NODE,
+  VIEW,
+  announcement,
+  brainView,
+} from "./brain-model";
 import { useInView } from "./motion";
 
-const CENTER = { x: 450, y: 262 };
-const RADIUS = { x: 336, y: 198 };
-const NODE = { w: 168, h: 40 };
-
-const ACTIONS = [
-  "DEEPEN",
-  "CLARIFY",
-  "CHALLENGE",
-  "INVESTIGATE CLAIM",
-  "INCREASE DIFFICULTY",
-  "DECREASE DIFFICULTY",
-  "EXPLORE RELATED",
-  "CHANGE TOPIC",
-  "CONCLUDE",
-];
-
-const ACTIVE = "INCREASE DIFFICULTY";
-
-function position(index: number) {
-  const angle = ((-90 + index * (360 / ACTIONS.length)) * Math.PI) / 180;
-  return {
-    x: CENTER.x + RADIUS.x * Math.cos(angle),
-    y: CENTER.y + RADIUS.y * Math.sin(angle),
-  };
+function percent(value: number, total: number): string {
+  return `${(value / total) * 100}%`;
 }
 
 export default function InterviewerBrain() {
   const { ref, inView } = useInView<HTMLElement>();
+  const [selected, setSelected] = useState(DEFAULT_ACTION);
+  // The live region speaks only on click or key press, never on hover. The
+  // trailing space alternates so pressing the same action twice is announced.
+  const [spoken, setSpoken] = useState({ text: "", count: 0 });
+
+  const view = brainView(selected);
+
+  const choose = (id: string) => setSelected(id);
+  const press = (id: string) => {
+    setSelected(id);
+    setSpoken((previous) => ({ text: announcement(id), count: previous.count + 1 }));
+  };
+  const hover = (id: string) => (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.pointerType === "mouse") {
+      choose(id);
+    }
+  };
 
   return (
     <section className={`lp-section lp-dark ${inView ? "is-visible" : ""}`} ref={ref}>
@@ -46,79 +53,117 @@ export default function InterviewerBrain() {
         </p>
 
         <div className="lp-brain-wrap">
-          <svg
-            className="lp-brain"
-            viewBox="0 0 900 524"
-            role="img"
-            aria-label="The Interviewer Brain connected to nine possible interview actions, with Increase Difficulty selected"
-          >
-            <defs>
-              <linearGradient id="lpBrainGrad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#22d3ee" />
-                <stop offset="100%" stopColor="#8b5cf6" />
-              </linearGradient>
-              <radialGradient id="lpBrainCore" cx="35%" cy="30%" r="80%">
-                <stop offset="0%" stopColor="#3b82f6" />
-                <stop offset="100%" stopColor="#6d28d9" />
-              </radialGradient>
-            </defs>
+          <div className="lp-brain-stage">
+            <svg
+              className="lp-brain"
+              viewBox={`0 0 ${VIEW.w} ${VIEW.h}`}
+              aria-hidden="true"
+              focusable="false"
+            >
+              <defs>
+                <linearGradient
+                  id="lpBrainGrad"
+                  gradientUnits="userSpaceOnUse"
+                  x1="0"
+                  y1="0"
+                  x2={VIEW.w}
+                  y2={VIEW.h}
+                >
+                  <stop offset="0%" stopColor="#22d3ee" />
+                  <stop offset="100%" stopColor="#a78bfa" />
+                </linearGradient>
+                <radialGradient id="lpBrainCore" cx="35%" cy="30%" r="80%">
+                  <stop offset="0%" stopColor="#3b82f6" />
+                  <stop offset="100%" stopColor="#6d28d9" />
+                </radialGradient>
+              </defs>
 
-            {ACTIONS.map((action, index) => {
-              const point = position(index);
-              return (
-                <line
-                  key={`edge-${action}`}
-                  className="lp-brain-edge"
-                  data-active={action === ACTIVE ? "true" : undefined}
-                  x1={CENTER.x}
-                  y1={CENTER.y}
-                  x2={point.x}
-                  y2={point.y}
-                />
-              );
-            })}
-
-            <g className="lp-brain-core">
-              <circle cx={CENTER.x} cy={CENTER.y} r={72} />
-              <text x={CENTER.x} y={CENTER.y - 4} textAnchor="middle">
-                INTERVIEWER
-              </text>
-              <text x={CENTER.x} y={CENTER.y + 14} textAnchor="middle">
-                BRAIN
-              </text>
-            </g>
-
-            {ACTIONS.map((action, index) => {
-              const point = position(index);
-              const active = action === ACTIVE;
-              return (
-                <g className="lp-brain-node" data-active={active ? "true" : undefined} key={action}>
-                  <rect
-                    x={point.x - NODE.w / 2}
-                    y={point.y - NODE.h / 2}
-                    width={NODE.w}
-                    height={NODE.h}
-                    rx={12}
+              {view.edges.map((edge) => (
+                <g key={edge.id} className="lp-brain-edge" data-active={edge.active ? "true" : undefined}>
+                  <line
+                    className="lp-brain-edge-base"
+                    x1={edge.from.x}
+                    y1={edge.from.y}
+                    x2={edge.to.x}
+                    y2={edge.to.y}
                   />
-                  <text x={point.x} y={point.y + 4} textAnchor="middle">
-                    {action}
-                  </text>
+                  <line
+                    className="lp-brain-edge-lit"
+                    pathLength={1}
+                    x1={edge.from.x}
+                    y1={edge.from.y}
+                    x2={edge.to.x}
+                    y2={edge.to.y}
+                  />
                 </g>
-              );
-            })}
-          </svg>
+              ))}
+
+              <g className="lp-brain-core">
+                <circle cx={CENTER.x} cy={CENTER.y} r={CORE_RADIUS} />
+                <text x={CENTER.x} y={CENTER.y - 4} textAnchor="middle">
+                  INTERVIEWER
+                </text>
+                <text x={CENTER.x} y={CENTER.y + 15} textAnchor="middle">
+                  BRAIN
+                </text>
+              </g>
+            </svg>
+
+            <div className="lp-brain-actions" role="group" aria-label="Interviewer actions">
+              {view.nodes.map((node) => (
+                <button
+                  key={node.id}
+                  type="button"
+                  className="lp-brain-node"
+                  aria-pressed={node.active}
+                  style={
+                    {
+                      "--x": percent(node.centre.x, VIEW.w),
+                      "--y": percent(node.centre.y, VIEW.h),
+                      "--w": percent(NODE.w, VIEW.w),
+                      "--h": percent(NODE.h, VIEW.h),
+                    } as CSSProperties
+                  }
+                  onPointerEnter={hover(node.id)}
+                  onFocus={() => choose(node.id)}
+                  onClick={() => press(node.id)}
+                >
+                  {node.id}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         <div className="lp-brain-caption">
-          <div className="lp-brain-chain">
-            <span>Candidate demonstrated strong understanding</span>
-            <span aria-hidden="true">→</span>
-            <b>INTERVIEWER BRAIN</b>
-            <span aria-hidden="true">→</span>
-            <b data-accent="true">INCREASE DIFFICULTY</b>
-            <span aria-hidden="true">→</span>
-            <span>Next question</span>
+          <div className="lp-brain-rows">
+            {BRAIN_ACTIONS.map((action) => {
+              const shown = action.id === view.row.action;
+              return (
+                <div
+                  key={action.id}
+                  className="lp-brain-chain"
+                  data-shown={shown ? "true" : undefined}
+                  aria-hidden={shown ? undefined : true}
+                >
+                  <span className="lp-brain-trigger">{action.trigger}</span>
+                  <span className="lp-brain-arrow" aria-hidden="true">→</span>
+                  <b>INTERVIEWER BRAIN</b>
+                  <span className="lp-brain-arrow" aria-hidden="true">→</span>
+                  <b data-accent="true">{action.id}</b>
+                  {/* The last arrow travels with the question when the row wraps. */}
+                  <span className="lp-brain-next">
+                    <span className="lp-brain-arrow" aria-hidden="true">→</span>
+                    <span className="lp-brain-question">“{action.question}”</span>
+                  </span>
+                </div>
+              );
+            })}
           </div>
+          <p className="visually-hidden" role="status" aria-live="polite">
+            {spoken.text}
+            {spoken.count % 2 === 1 ? "\u00a0" : ""}
+          </p>
           <p className="lp-note">
             Illustrative decision. The action taken depends on the evidence in the interview.
           </p>
