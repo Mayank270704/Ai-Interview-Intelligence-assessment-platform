@@ -127,6 +127,14 @@ def _claim_analysis(
     return analysis
 
 
+def _ask_about(service: InterviewTurnService, claim_text: str) -> None:
+    """Make the pending question one that asks about this resume claim directly."""
+    claim = next(claim for claim in service.candidate_profile.claims if claim.claim_text == claim_text)
+    question = service.current_question.model_copy(update={"resume_claim_id": claim.identity})
+    service.current_question = question
+    service.asked_questions[-1] = question
+
+
 def test_requires_an_interview_objective():
     """An interview cannot start without an objective to investigate."""
     with pytest.raises(ValueError, match="interview objective is required"):
@@ -189,8 +197,8 @@ def test_subsequent_turn_runs_the_full_pipeline():
 
     result = service.submit_answer("I fine-tuned BERT on support tickets.")
 
-    assert result is next_question
-    assert service.current_question is next_question
+    assert result == next_question
+    assert service.current_question == next_question
 
     analyzer_prompt = service.answer_analyzer.llm_client.generate_structured.call_args[0][0]
     assert asked.question in analyzer_prompt
@@ -310,6 +318,7 @@ def test_sufficiently_supported_claim_is_resolved():
         claim_evidence="Reported an 18% lift on the validation set.",
     )
 
+    _ask_about(service, ACCURACY_CLAIM)
     service.submit_answer("We measured an 18% lift against the baseline.")
 
     pending = service.brain.conversation_state.pending_claims
@@ -363,9 +372,11 @@ def test_conflicting_claim_returns_to_pending_with_evidence_preserved():
         ),
     ]
 
+    _ask_about(service, ACCURACY_CLAIM)
     service.submit_answer("We measured an 18% lift against the baseline.")
     assert ACCURACY_CLAIM not in service.brain.conversation_state.pending_claims
 
+    _ask_about(service, ACCURACY_CLAIM)
     service.submit_answer("I am not sure how it was measured.")
 
     verification = service.knowledge_state.claim_verifications[0]
@@ -405,7 +416,9 @@ def test_claims_are_tracked_independently_across_turns():
         ),
     ]
 
+    _ask_about(service, ACCURACY_CLAIM)
     service.submit_answer("We measured an 18% lift against the baseline.")
+    _ask_about(service, TEAM_CLAIM)
     service.submit_answer("I worked with a few other engineers.")
 
     statuses = {
@@ -426,6 +439,7 @@ def test_brain_receives_the_updated_pending_claims():
         claim_evidence="Reported an 18% lift on the validation set.",
     )
 
+    _ask_about(service, ACCURACY_CLAIM)
     service.submit_answer("We measured an 18% lift against the baseline.")
 
     brain_kwargs = service.brain.reasoning_engine.decide_next_action.call_args.kwargs

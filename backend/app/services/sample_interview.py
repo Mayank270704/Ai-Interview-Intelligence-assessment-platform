@@ -312,22 +312,27 @@ ANALYSES = [
 ]
 
 
-def _decision(action: str, concept: str, reasoning: str) -> InterviewDecision:
+def _decision(action: str, concept: str, reasoning: str, claim: str | None = None) -> InterviewDecision:
     return InterviewDecision(
         action=action,
         target_concept=concept,
         reasoning=reasoning,
         reasoning_evidence=[],
         difficulty_direction="maintain",
+        resume_claim_to_investigate=claim,
         confidence="medium",
     )
 
 
 DECISIONS = [
     _decision("DEEPEN", "cache invalidation", "The design is clear; invalidation wasn't covered."),
-    _decision("INVESTIGATE_CLAIM", "transaction isolation", "The billing claim hasn't been tested yet."),
+    _decision(
+        "INVESTIGATE_CLAIM", "transaction isolation", "The billing claim hasn't been tested yet.", BILLING_CLAIM
+    ),
     _decision("CHALLENGE", "transaction isolation", "The stated default isolation level is wrong."),
-    _decision("INVESTIGATE_CLAIM", "idempotency", "The order pipeline claim hasn't been tested yet."),
+    _decision(
+        "INVESTIGATE_CLAIM", "idempotency", "The order pipeline claim hasn't been tested yet.", PIPELINE_CLAIM
+    ),
 ]
 
 
@@ -365,7 +370,11 @@ def build_sample() -> dict:
     service.brain.reasoning_engine.decide_next_action = lambda *_args, **_kwargs: next(decisions)
 
     turns = []
-    asked = service.start_interview()
+    service.start_interview()
+    # The scripted opening asks about the cache claim directly, so its answer tests it.
+    asked = service.current_question.model_copy(update={"resume_claim_id": "sample-claim-cache"})
+    service.current_question = asked
+    service.asked_questions[-1] = asked
     for index, answer in enumerate(ANSWERS):
         final = index == len(ANSWERS) - 1
         next_question = service.submit_answer(answer, final=final)

@@ -43,6 +43,10 @@ test("the suggestion explains itself from the resume's years", () => {
     "Suggested Easy: your resume lists about 1 year of work (0–2 years).",
   );
   assert.equal(
+    difficultySuggestionNote(0, "easy"),
+    "Suggested Easy: your resume lists no work experience (0–2 years).",
+  );
+  assert.equal(
     difficultySuggestionNote(3.2, "medium"),
     "Suggested Medium: your resume lists about 3.2 years of work (2–5 years).",
   );

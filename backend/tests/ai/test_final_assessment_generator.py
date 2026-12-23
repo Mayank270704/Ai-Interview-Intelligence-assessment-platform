@@ -85,7 +85,7 @@ def test_generate_falls_back_when_llm_returns_incomplete_narrative():
 
     assessment = generator.generate("interview-1", "Machine Learning", [_evaluation()], _knowledge_state())
 
-    assert assessment.strengths == ["Demonstrated fine_tuning with high confidence."]
+    assert assessment.strengths == ["Demonstrated fine tuning clearly, with strong evidence."]
     assert assessment.weaknesses == ["tokenization was not demonstrated."]
 
 

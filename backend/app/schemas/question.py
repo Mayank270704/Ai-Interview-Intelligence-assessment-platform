@@ -1,6 +1,6 @@
 """Question schemas."""
 
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -27,4 +27,11 @@ class GeneratedQuestion(BaseModel):
     evaluation_focus: list[str] = Field(
         default_factory=list,
         description="Concepts or evidence the candidate's answer should be evaluated against",
+    )
+    resume_claim_id: Optional[str] = Field(
+        None,
+        description=(
+            "Stable id of the resume claim this question asks about directly. Set by the "
+            "interview from its decision, never by the model; only these claims count as tested."
+        ),
     )

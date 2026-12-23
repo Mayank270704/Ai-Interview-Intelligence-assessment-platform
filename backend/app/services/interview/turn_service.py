@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from app.ai.answer_intelligence.answer_analyzer import AnswerAnalyzer
+from app.ai.answer_intelligence.dont_know import as_dont_know, is_dont_know
 from app.ai.evaluation_engine.evaluator import AnswerEvaluator
 from app.ai.interviewer_brain.orchestrator import InterviewerBrainOrchestrator
 from app.ai.knowledge_intelligence.knowledge_state import KnowledgeStateTracker
-from app.ai.question_engine.experience import difficulty_ceiling, estimate_experience_years
+from app.ai.question_engine.experience import JUNIOR_MAX_YEARS, difficulty_ceiling, estimate_experience_years
 from app.ai.question_engine.generator import QuestionGenerator
 from app.core.exceptions import InterviewPipelineError
 from app.db.models import InterviewTurn
@@ -20,6 +21,7 @@ from app.schemas.knowledge import RetrievedKnowledge
 from app.schemas.knowledge_state import CandidateKnowledgeState
 from app.schemas.question import GeneratedQuestion, QuestionDifficulty
 from app.schemas.resume import CandidateProfile
+from app.services.interview import turn_rules
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -67,6 +69,8 @@ class InterviewTurnService:
         self.knowledge_tracker = KnowledgeStateTracker()
 
         self.knowledge_state = CandidateKnowledgeState()
+        # Every question asked so far, in order: the topic and claim rules read it.
+        self.asked_questions: list[GeneratedQuestion] = []
         self.current_question: GeneratedQuestion | None = None
         self._current_turn: InterviewTurn | None = None
         self.last_answer_analysis: AnswerAnalysis | None = None
@@ -75,6 +79,15 @@ class InterviewTurnService:
         self.last_answered_turn: InterviewTurn | None = None
 
         self._sync_pending_claims()
+
+    @property
+    def early_career(self) -> bool:
+        """0-2 years of work (or none) and not chosen hard: question content stays at their level."""
+        return (
+            self.experience_years is not None
+            and self.experience_years <= JUNIOR_MAX_YEARS
+            and self.chosen_difficulty != "hard"
+        )
 
     @property
     def current_turn_id(self) -> str | None:
@@ -114,12 +127,15 @@ class InterviewTurnService:
                 difficulty=self.difficulty,
                 candidate_profile=self.candidate_profile,
                 retrieved_knowledge=retrieved_knowledge,
+                early_career=self.early_career,
             )
         except ValueError as exc:
             raise InterviewPipelineError(str(exc)) from exc
 
+        question = question.model_copy(update={"resume_claim_id": None})
         self.brain.conversation_state.current_topic = question.target_concept
         self.current_question = question
+        self.asked_questions.append(question)
         self._persist_question(question)
         return question
 
@@ -155,6 +171,10 @@ class InterviewTurnService:
                 interview_context=self.brain.get_interview_state(),
                 known_concepts=[entry.concept for entry in self.knowledge_state.concept_states],
             )
+            # "I don't know" is an honest answer: incomplete, never vague.
+            dont_know = is_dont_know(answer, analysis)
+            if dont_know:
+                analysis = as_dont_know(analysis)
             evaluation = self.evaluator.evaluate_answer(
                 question=asked_question.question,
                 answer=answer,
@@ -169,6 +189,8 @@ class InterviewTurnService:
                 resume_claims=(
                     self.candidate_profile.claims if self.candidate_profile else None
                 ),
+                asked_claim_id=asked_question.resume_claim_id,
+                dont_know=dont_know,
             )
 
             self._sync_pending_claims()
@@ -178,7 +200,7 @@ class InterviewTurnService:
                 question = None
             else:
                 decision, question = self._decide_and_ask(
-                    asked_question, answer, analysis, evaluation, retrieved_knowledge
+                    asked_question, answer, analysis, evaluation, retrieved_knowledge, dont_know=dont_know
                 )
         except ValueError as exc:
             raise InterviewPipelineError(str(exc)) from exc
@@ -192,6 +214,7 @@ class InterviewTurnService:
         if question is None:
             self._current_turn = None
             return None
+        self.asked_questions.append(question)
         self._persist_question(question)
         return question
 
@@ -202,8 +225,14 @@ class InterviewTurnService:
         analysis: AnswerAnalysis,
         evaluation: AnswerEvaluation,
         retrieved_knowledge: list[RetrievedKnowledge] | None,
+        dont_know: bool = False,
     ) -> tuple[InterviewDecision, GeneratedQuestion]:
-        """Let the Interviewer Brain choose the next action and phrase the next question."""
+        """Let the Interviewer Brain choose the next action and phrase the next question.
+
+        The brain's decision is redirected only by the fixed interview rules (see
+        turn_rules.py): the topic limit, moving on after "I don't know", and asking
+        about resume claims early.
+        """
         decision = self.brain.decide_next_action(
             candidate_profile=self.candidate_profile,
             question=asked_question.question,
@@ -213,6 +242,7 @@ class InterviewTurnService:
             knowledge_state=self.knowledge_state,
             current_topic=asked_question.target_concept,
         )
+        decision = self._apply_turn_rules(decision, asked_question, dont_know)
 
         self.difficulty = self._select_difficulty(decision.difficulty_direction)
 
@@ -225,8 +255,73 @@ class InterviewTurnService:
             recent_turns=self.brain.conversation_state.get_recent_turns(3),
             explored_concepts=list(self.brain.conversation_state.explored_concepts),
             retrieved_knowledge=retrieved_knowledge,
+            early_career=self.early_career,
         )
+        # Only a question the decision aimed at a claim asks about it directly.
+        claim_id = decision.resume_claim_id if decision.action == "INVESTIGATE_CLAIM" else None
+        question = question.model_copy(update={"resume_claim_id": claim_id})
         return decision, question
+
+    def _apply_turn_rules(
+        self,
+        decision: InterviewDecision,
+        asked_question: GeneratedQuestion,
+        dont_know: bool,
+    ) -> InterviewDecision:
+        """Redirect the decision when a fixed interview rule requires it."""
+        asked = self.asked_questions or [asked_question]
+        profile = self.candidate_profile
+        same_topic = turn_rules.stays_on_topic(asked, decision, profile)
+        reason: str | None = None
+        if dont_know and same_topic:
+            reason = "The candidate said they did not know, so the interview moves to a different topic."
+        elif same_topic and turn_rules.topic_run(asked, profile) >= turn_rules.MAX_SAME_TOPIC_RUN:
+            reason = (
+                f"{turn_rules.MAX_SAME_TOPIC_RUN} questions in a row were on this topic, so the "
+                "interview moves to a different one."
+            )
+
+        needed = turn_rules.claims_still_needed(asked, profile)
+        slots_left = turn_rules.CLAIM_WINDOW - len(asked)
+        claim_due = (
+            needed > 0
+            and slots_left <= needed
+            and not turn_rules.counts_toward_claims(decision, asked, profile)
+        )
+        if reason is None and not claim_due:
+            return decision
+        if reason is None:
+            reason = "The first questions ask about resume claims directly, from different projects."
+
+        current = turn_rules.question_topic(asked_question, profile)
+        claim = turn_rules.next_claim(asked, profile, avoid_topic=current)
+        topic = turn_rules.next_topic(
+            asked, profile, avoid_topic=current, explored=self.brain.conversation_state.explored_concepts
+        )
+        # The brain's difficulty direction still applies; only the topic changes.
+        direction = decision.difficulty_direction
+        if claim is not None and (claim_due or needed > 0 or topic is None):
+            redirected = turn_rules.claim_decision(claim, reason, direction)
+        elif topic is not None:
+            redirected = turn_rules.topic_decision(topic, reason, direction)
+        elif claim is not None:
+            redirected = turn_rules.claim_decision(claim, reason, direction)
+        else:
+            return decision
+
+        self._record_redirect(redirected, left_topic=current if same_topic else None)
+        return redirected
+
+    def _record_redirect(self, decision: InterviewDecision, left_topic: str | None) -> None:
+        """Keep the brain's record of this turn in step with the redirected decision."""
+        state = self.brain.conversation_state
+        target = decision.next_topic or decision.target_concept
+        if state.conversation_turns:
+            state.conversation_turns[-1]["action"] = decision.action
+            state.conversation_turns[-1]["target_concept"] = target
+        state.current_topic = target
+        if left_topic:
+            state.mark_concept_explored(left_topic)
 
     @classmethod
     def load(
@@ -255,6 +350,7 @@ class InterviewTurnService:
         pending_claim_ids: list[str] | None = None
         for index, turn in enumerate(interview_repository.get_turns(session, interview_id)):
             question = GeneratedQuestion.model_validate(turn.question)
+            service.asked_questions.append(question)
             service.difficulty = question.difficulty
             if index == 0:
                 # The opening question is asked at the level the candidate chose.

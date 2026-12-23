@@ -14,6 +14,8 @@ import {
   dimensionResults,
   formatDate,
   generateErrorAdvice,
+  hasInternalFields,
+  plainItems,
   isSupportedAfterCorrection,
   loadErrorMessage,
   plural,
@@ -54,6 +56,30 @@ test("claim accuracy null stays null: not assessed, never scored as zero", () =>
   const claim = dimensionResults(assessment(null)).find((r) => r.dimension.key === "resume_claim_accuracy");
   assert.equal(claim?.value, null);
   assert.match(CLAIM_NOT_ASSESSED, /^Not assessed/);
+  assert.match(CLAIM_NOT_ASSESSED, /directly/);
+});
+
+test("stored field names never reach the report", () => {
+  for (const raw of [
+    "Built a FAISS index: status=uncertain, confidence=low",
+    "status: unsupported",
+    "Confidence: low",
+    "The answer was off_topic.",
+    "INVESTIGATE_CLAIM on the CNN project.",
+  ]) {
+    assert.equal(hasInternalFields(raw), true, raw);
+  }
+  for (const plain of [
+    "Explained how chunk size affects retrieval.",
+    "Used top-k retrieval with k=5 and batch_size=32.",
+    "Idempotency: recovered after a follow-up.",
+  ]) {
+    assert.equal(hasInternalFields(plain), false, plain);
+  }
+  assert.deepEqual(
+    plainItems(["Could not explain the index choice.", "Built a FAISS index: status=uncertain, confidence=low", " "]),
+    ["Could not explain the index choice."],
+  );
 });
 
 test("the overall score averages four dimensions, or five when claims were assessed", () => {

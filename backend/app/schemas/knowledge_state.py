@@ -65,9 +65,9 @@ class ClaimVerification(BaseModel):
     tested: bool = Field(
         default=True,
         description=(
-            "Whether any answer actually tested the claim (supported, contradicted or clarified "
-            "it). False when the claim only came up in answers that said nothing checkable about "
-            "it. Records stored before this field existed read as tested."
+            "Whether a question asked about this claim directly. False when the claim only "
+            "came up in answers: it is shown as not tested and left out of the resume claim "
+            "accuracy score. Records stored before this field existed read as tested."
         ),
     )
     contradicted: bool = Field(

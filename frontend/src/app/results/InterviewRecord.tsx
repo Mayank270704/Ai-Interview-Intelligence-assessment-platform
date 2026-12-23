@@ -82,7 +82,8 @@ export function InterviewRecord({ knowledge }: { knowledge: CandidateKnowledgeSt
         )}
         {claims.some(isUntestedClaim) && (
           <p className={styles.quiet}>
-            {NOT_TESTED}: the claim came up, but no answer said anything that could check it.
+            {NOT_TESTED}: the claim came up in an answer, but no question asked about it directly. It doesn&apos;t
+            count toward resume claim accuracy.
           </p>
         )}
       </div>

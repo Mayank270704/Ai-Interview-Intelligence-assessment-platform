@@ -68,6 +68,9 @@ export function difficultyLabel(value: QuestionDifficulty): string {
 
 function yearsText(years: number): string {
   const rounded = Math.round(years * 10) / 10;
+  if (rounded === 0) {
+    return "no work experience";
+  }
   return `about ${rounded} ${rounded === 1 ? "year" : "years"} of work`;
 }
 

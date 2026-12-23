@@ -27,6 +27,8 @@ _ONGOING = {"present", "current", "now", "ongoing", "today", "till date", "to da
 _YEAR = re.compile(r"\b(19[5-9]\d|20\d\d)\b")
 _NUMERIC_MONTH = re.compile(r"\b(\d{1,2})\s*[/.-]\s*(19[5-9]\d|20\d\d)\b|\b(19[5-9]\d|20\d\d)\s*[/.-]\s*(\d{1,2})\b")
 _WORD_MONTH = re.compile(r"\b([a-z]{3,9})\.?\s*,?\s*(19[5-9]\d|20\d\d)\b")
+# "5 years of experience", "3+ yrs": a summary's own count, used when no jobs are listed.
+_SUMMARY_YEARS = re.compile(r"\b(\d{1,2}(?:\.\d)?)\s*\+?\s*(?:years?|yrs?)\b(?:\s+of)?(?:\s+\w+){0,3}?\s+experience", re.IGNORECASE)
 
 
 def _month_index(year: int, month: int) -> int:
@@ -69,11 +71,16 @@ def _parse_month(value: str | None, today: date) -> int | None:
 def estimate_experience_years(profile: CandidateProfile | None, today: date | None = None) -> float | None:
     """Years of work listed on the resume, overlapping jobs counted once.
 
-    None when the resume lists no work with usable dates or durations, so callers
-    can tell "no experience found" from "could not tell".
+    When no work is listed, the years the professional summary states ("5 years of
+    experience"), or else 0 (a student or fresher). None when there is no resume, or
+    its work entries have no usable dates or durations, so callers can tell "no
+    experience" from "could not tell".
     """
-    if profile is None or not profile.experience:
+    if profile is None:
         return None
+    if not profile.experience:
+        stated = _SUMMARY_YEARS.search(profile.professional_summary or "")
+        return float(stated.group(1)) if stated else 0.0
     today = today or date.today()
     now = _month_index(today.year, today.month)
 
@@ -148,5 +155,7 @@ def experience_level_note(years: float | None) -> str | None:
         level = "mid-level (2-5 years)"
     else:
         level = "senior (over 5 years)"
+    if years == 0:
+        return f"Experience level: {level}; no work experience is listed on the resume (a student or fresher)."
     unit = "year" if years == 1 else "years"
     return f"Experience level: {level}; about {years:g} {unit} of work listed on the resume."

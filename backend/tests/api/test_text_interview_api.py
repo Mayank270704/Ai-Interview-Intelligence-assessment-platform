@@ -96,7 +96,7 @@ CLAIM_TEXT = "Improved model accuracy by 18%"
 def _profile() -> CandidateProfile:
     return CandidateProfile(
         identity=CandidateIdentity(full_name="Jane Doe", email="jane@example.com"),
-        professional_summary="Machine Learning Engineer",
+        professional_summary="Machine Learning Engineer with 6 years of experience",
         skills=[Skill(name="Machine Learning")],
         claims=[
             Claim(
@@ -508,6 +508,12 @@ def test_pending_claims_are_synchronised_and_persisted(
     claim_id = resume_response.json()["claim_ids"][0]
     started = _start_interview(client, resume_id)
     mocked_ai["analyze_answer"].side_effect = [_analysis(None), _analysis()]
+    # The next question asks about the claim directly, so the answer to it tests the claim.
+    mocked_ai["decide_next_action"].return_value = _decision(
+        action="INVESTIGATE_CLAIM",
+        target_concept="model accuracy",
+        resume_claim_to_investigate=CLAIM_TEXT,
+    )
 
     first = client.post(
         f"/api/v1/interviews/{started['interview_id']}/answers",

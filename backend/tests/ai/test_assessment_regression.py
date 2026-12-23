@@ -92,7 +92,11 @@ def _run(narrative_side_effect=None, narrative=None):
     for analysis in PATTERN.values():
         evaluation = evaluator.evaluate_answer("Q", "A", analysis)
         evaluations.append(evaluation)
-        state = tracker.update_from_answer("Q", "A", analysis, evaluation, current_state=state, resume_claims=claims)
+        # The answers that discuss the claim are the ones whose question asked about it.
+        asked = claims[0].identity if analysis.resume_claim_relationships else None
+        state = tracker.update_from_answer(
+            "Q", "A", analysis, evaluation, current_state=state, resume_claims=claims, asked_claim_id=asked
+        )
 
     generator = FinalAssessmentGenerator()
     generator.llm_client = MagicMock()

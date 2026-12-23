@@ -11,6 +11,8 @@ import {
   averagedDimensionCount,
   dimensionResults,
   formatDate,
+  hasInternalFields,
+  plainItems,
   plural,
 } from "@/services/interview/results";
 
@@ -36,6 +38,9 @@ export function AssessmentReport({
   const averaged = averagedDimensionCount(assessment);
   const generatedOn = formatDate(assessment.created_at);
   const unevaluated = Math.max(0, answeredCount - assessment.turns_assessed);
+  // Only plain sentences are shown: never a stored field such as "status=uncertain".
+  const strengths = plainItems(assessment.strengths);
+  const weaknesses = plainItems(assessment.weaknesses);
 
   // The methodology is folded on screen but always part of a printed report:
   // open it for printing, then put it back as the reader left it.
@@ -107,14 +112,16 @@ export function AssessmentReport({
             commentary on the scores, not a measurement.
           </span>
         </p>
-        <p className={`serif ${styles.summary}`}>{assessment.summary}</p>
+        {!hasInternalFields(assessment.summary) && (
+          <p className={`serif ${styles.summary}`}>{assessment.summary}</p>
+        )}
 
         <div className={styles.columns}>
           <div>
             <h4>Strengths</h4>
-            {assessment.strengths.length > 0 ? (
+            {strengths.length > 0 ? (
               <ul className={styles.list}>
-                {assessment.strengths.map((item, index) => (
+                {strengths.map((item, index) => (
                   <li key={index}>{item}</li>
                 ))}
               </ul>
@@ -124,9 +131,9 @@ export function AssessmentReport({
           </div>
           <div>
             <h4>Areas to improve</h4>
-            {assessment.weaknesses.length > 0 ? (
+            {weaknesses.length > 0 ? (
               <ul className={styles.list}>
-                {assessment.weaknesses.map((item, index) => (
+                {weaknesses.map((item, index) => (
                   <li key={index}>{item}</li>
                 ))}
               </ul>
@@ -176,13 +183,15 @@ export function AssessmentReport({
             </li>
             <li>
               Resume claim accuracy is scored from the AI interviewer&apos;s judgement of each resume claim it
-              checked, not from individual answers. Only a statement that conflicts with a claim contradicts it; a
-              vague or off-topic answer leaves it not verified. If one of your answers contradicted a claim and a
+              asked you about directly, not from individual answers. Only a statement that conflicts with a claim
+              contradicts it; a vague or off-topic answer leaves it not verified, and saying you don&apos;t know
+              when asked about a claim leaves it not supported. If one of your answers contradicted a claim and a
               later answer supported it, the claim is marked &ldquo;Supported after correction&rdquo; and scores at
               most {CORRECTED_CLAIM_CAP}. A contradicted claim that was never corrected keeps its low score. Support
               has to be shown: an answer that agrees with a claim without saying anything that backs it leaves the
-              claim not verified. A claim that came up but was never tested is marked &ldquo;Not tested&rdquo; and
-              counts as uncertain. When no claims were checked it isn&apos;t scored.
+              claim not verified. A claim that only came up in an answer, without a question about it, is marked
+              &ldquo;Not tested&rdquo;: it is left out of this score and never listed as an area to improve. When
+              no claim was asked about directly, this dimension isn&apos;t scored.
             </li>
             <li>
               The overall score is the plain average of the {averaged} dimension scores

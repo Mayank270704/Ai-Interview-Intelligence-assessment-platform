@@ -73,6 +73,8 @@ Rules:
 - Do not invent or assume facts that are not present.
 - Base your assessment on evidence in the answer and candidate profile.
 - If the answer is vague, incomplete, or unsupported, say so explicitly.
+- A candidate who says they don't know has answered honestly: record completeness as
+  "incomplete", never "vague", and never describe that answer as vague.
 - Keep the output strict JSON matching the AnswerAnalysis schema.
 
 Question:

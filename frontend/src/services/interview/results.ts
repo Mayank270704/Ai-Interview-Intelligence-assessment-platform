@@ -88,7 +88,33 @@ export function averagedDimensionCount(assessment: FinalAssessment): number {
 }
 
 export const CLAIM_NOT_ASSESSED =
-  "Not assessed: the interviewer didn't investigate any of your resume claims, so there's no evidence to score.";
+  "Not assessed: the interviewer didn't ask about any of your resume claims directly, so there's no evidence to score.";
+
+/* --- Plain sentences only ---------------------------------------------------- */
+
+/*
+ * The backend never writes its stored fields into the report (assessment/plain_text.py),
+ * but reports saved before that rule may contain lines such as
+ * "status=uncertain, confidence=low". The same check keeps them off the page.
+ */
+const FIELD_NAMES =
+  "latest\\s+status|status|confidence|relationship|completeness|answer_relevance|relevance" +
+  "|technical_correctness|reasoning_quality|technical_depth|claim_id|resume_claim_id" +
+  "|target_concept|evaluation_focus";
+const KEY_VALUE = /\b[A-Za-z_]{3,}\s*=\s*[A-Za-z]/;
+const FIELD_LABEL = new RegExp(`\\b(?:${FIELD_NAMES})\\s*:`, "i");
+const INTERNAL_TOKENS =
+  /\b(?:off_topic|partially_correct|not_verified|general_response|DEEPEN|CLARIFY|CHALLENGE|INCREASE_DIFFICULTY|DECREASE_DIFFICULTY|INVESTIGATE_CLAIM|EXPLORE_RELATED_CONCEPT|CHANGE_TOPIC|CONCLUDE_TOPIC)\b/;
+
+/** Whether the text shows a stored field or value instead of a plain sentence. */
+export function hasInternalFields(text: string): boolean {
+  return KEY_VALUE.test(text) || FIELD_LABEL.test(text) || INTERNAL_TOKENS.test(text);
+}
+
+/** The report lines written as plain sentences, in order. */
+export function plainItems(items: readonly string[]): string[] {
+  return items.map((item) => item.trim()).filter((item) => item !== "" && !hasInternalFields(item));
+}
 
 /* --- Methodology, stated exactly ------------------------------------------- */
 
@@ -134,7 +160,7 @@ export function conceptJudgement(concept: ConceptState): { tone: ConceptTone; la
 export const SUPPORTED_AFTER_CORRECTION = "Supported after correction";
 export const NOT_TESTED = "Not tested";
 
-/** A claim that came up but that no answer tested: never shown as supported. */
+/** A claim that only came up in an answer, never asked about directly: never shown as supported, never scored. */
 export function isUntestedClaim(claim: ClaimVerification): boolean {
   return claim.tested === false;
 }

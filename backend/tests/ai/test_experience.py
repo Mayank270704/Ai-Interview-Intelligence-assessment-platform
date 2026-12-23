@@ -24,10 +24,24 @@ def _job(start=None, end=None, months=None) -> Experience:
     return Experience(company="Acme", position="Engineer", start_date=start, end_date=end, duration_months=months)
 
 
-def test_no_resume_or_no_jobs_is_unknown_not_zero():
+def test_no_resume_or_undated_jobs_is_unknown_not_zero():
     assert estimate_experience_years(None, TODAY) is None
-    assert estimate_experience_years(_profile(), TODAY) is None
     assert estimate_experience_years(_profile(_job()), TODAY) is None
+
+
+def test_a_resume_with_no_work_listed_is_zero_years():
+    # A student or fresher: early-career, so the junior ceiling and scope apply.
+    assert estimate_experience_years(_profile(), TODAY) == 0.0
+    assert suggest_difficulty(0.0) == "easy"
+    assert difficulty_ceiling(0.0, "medium") == "medium"
+    assert "student or fresher" in experience_level_note(0.0)
+
+
+def test_with_no_work_listed_the_summary_can_state_the_years():
+    profile = _profile().model_copy(update={"professional_summary": "Machine Learning Engineer with 5 years of experience"})
+    assert estimate_experience_years(profile, TODAY) == 5.0
+    profile = profile.model_copy(update={"professional_summary": "Final-year student; 3 projects in Python."})
+    assert estimate_experience_years(profile, TODAY) == 0.0
 
 
 @pytest.mark.parametrize(
@@ -101,5 +115,8 @@ def test_the_question_prompt_states_the_experience_level():
     context = QuestionGenerator._build_candidate_context(profile)
     assert context.startswith("Experience level: early-career (0-2 years); about 1 year of work")
     assert "Pitch the question at this level." in context
-    assert "Experience level" not in QuestionGenerator._build_candidate_context(_profile())
+    assert QuestionGenerator._build_candidate_context(_profile()).startswith(
+        "Experience level: early-career (0-2 years); no work experience is listed"
+    )
+    assert "Experience level" not in QuestionGenerator._build_candidate_context(_profile(_job()))
     assert experience_level_note(6.0).startswith("Experience level: senior")

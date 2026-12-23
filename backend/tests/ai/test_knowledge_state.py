@@ -141,13 +141,14 @@ def _analysis(
     )
 
 
-def _update(tracker, analysis, current_state=None, resume_claims=None):
+def _update(tracker, analysis, current_state=None, resume_claims=None, asked_claim_id=None):
     return tracker.update_from_answer(
         question="Tell me more.",
         answer="An answer.",
         answer_analysis=analysis,
         current_state=current_state,
         resume_claims=resume_claims,
+        asked_claim_id=asked_claim_id,
     )
 
 
@@ -680,6 +681,7 @@ def test_only_well_evidenced_claims_count_as_sufficiently_verified():
         ),
         current_state=thin_support,
         resume_claims=claims,
+        asked_claim_id="claim-accuracy",
     )
     assert tracker.sufficiently_verified_claim_ids(corroborated) == ["claim-accuracy"]
 

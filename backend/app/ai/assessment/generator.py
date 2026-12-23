@@ -9,6 +9,12 @@ returns nothing usable, so the feature never depends on an LLM response to funct
 Both paths describe each concept by its latest state: a concept a later answer got
 right is never a weakness, and one that was wrong before that is described as
 "recovered after a follow-up".
+
+Everything the candidate reads is a plain sentence: the evidence handed to the LLM is
+written as sentences, and any returned line that still carries an internal field
+("status=uncertain", "confidence: low") is dropped (see plain_text.py). Only resume
+claims a question asked about directly appear; a claim that only came up in an answer
+is "Not tested" and is never a strength or an area to improve.
 """
 
 from __future__ import annotations
@@ -18,13 +24,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 from pydantic import BaseModel, Field
 
+from app.ai.assessment.plain_text import has_internal_fields, plain_items, readable_concept
 from app.ai.assessment.scorer import ScoredDimensions, is_supported_after_correction, score_interview
 from app.ai.knowledge_intelligence.concepts import concept_key
 from app.ai.knowledge_intelligence.knowledge_state import KnowledgeStateTracker
 from app.ai.llm.client import LLMClient
 from app.schemas.assessment import FinalAssessment
 from app.schemas.evaluation import AnswerEvaluation
-from app.schemas.knowledge_state import CandidateKnowledgeState, ConceptState
+from app.schemas.knowledge_state import CandidateKnowledgeState, ClaimVerification, ConceptState
 
 logger = logging.getLogger(__name__)
 
@@ -48,16 +55,42 @@ def _is_resolved(concept: ConceptState) -> bool:
     return concept.demonstrated and not concept.incorrect
 
 
-def _latest_status(concept: ConceptState) -> str:
+_EVIDENCE_STRENGTH = {"high": "strong", "medium": "moderate", "low": "limited"}
+
+
+def _concept_sentence(concept: ConceptState) -> str:
+    """The latest state of one concept, as a plain sentence."""
+    name = readable_concept(concept.concept)
+    strength = _EVIDENCE_STRENGTH.get(concept.confidence, "limited")
     if concept.incorrect:
-        return "incorrect"
-    if concept.recovered:
-        return f"{RECOVERED_PHRASE} (an earlier answer was wrong; a later answer was judged correct)"
-    if concept.demonstrated:
-        return "demonstrated"
-    if concept.missing:
-        return "not demonstrated"
-    return "discussed"
+        state = "the latest answer about it was incorrect"
+    elif concept.recovered:
+        state = f"{RECOVERED_PHRASE}: an earlier answer was wrong and a later answer got it right"
+    elif concept.demonstrated:
+        state = "the candidate demonstrated it"
+    elif concept.missing:
+        state = "the candidate did not demonstrate it"
+    else:
+        state = "it came up, but the answers neither showed nor missed it clearly"
+    return f"- {name}: {state}; the evidence is {strength}."
+
+
+def _claim_sentence(claim: ClaimVerification) -> str:
+    """The outcome of one directly asked resume claim, as a plain sentence."""
+    if is_supported_after_correction(claim):
+        state = "an earlier answer contradicted it, and a later answer supported it"
+    elif claim.status == "supported":
+        state = "the candidate's answers supported it"
+    elif claim.status == "unsupported":
+        state = "the candidate's answers did not support it"
+    else:
+        state = "the answers neither supported nor contradicted it"
+    return f'- "{claim.claim_text}": {state}.'
+
+
+def tested_claims(knowledge_state: CandidateKnowledgeState | None) -> list[ClaimVerification]:
+    """The resume claims a question asked about directly."""
+    return [claim for claim in (knowledge_state.claim_verifications if knowledge_state else []) if claim.tested]
 
 
 def _mentions(text: str, concept: str) -> bool:
@@ -67,7 +100,7 @@ def _mentions(text: str, concept: str) -> bool:
 
 
 def _recovered_line(concept: ConceptState) -> str:
-    return f"{concept.concept}: {RECOVERED_PHRASE}."
+    return f"{readable_concept(concept.concept)}: {RECOVERED_PHRASE}."
 
 
 class FinalAssessmentGenerator:
@@ -120,15 +153,27 @@ class FinalAssessmentGenerator:
             prompt = None
         narrative = self._request_narrative(prompt) if prompt else None
         if narrative is not None:
-            strengths = [item.strip() for item in narrative.strengths if item.strip()]
+            strengths = plain_items(narrative.strengths)
             summary = narrative.summary.strip()
-            if strengths and summary:
+            if strengths and summary and not has_internal_fields(summary):
                 return (
                     self._with_recoveries(strengths, concepts),
-                    self._unresolved_weaknesses(narrative.weaknesses, concepts),
+                    self._unresolved_weaknesses(
+                        plain_items(narrative.weaknesses), concepts, self._untested_claim_texts(knowledge_state)
+                    ),
                     summary,
                 )
         return self._deterministic_narrative(objective, dimensions, knowledge_state)
+
+    @staticmethod
+    def _untested_claim_texts(knowledge_state: CandidateKnowledgeState | None) -> list[str]:
+        """Resume claims that only came up in answers: never an area to improve."""
+        tested = {claim.identity for claim in tested_claims(knowledge_state)}
+        return [
+            claim.claim_text
+            for claim in (knowledge_state.claim_verifications if knowledge_state else [])
+            if not claim.tested and claim.identity not in tested
+        ]
 
     def _request_narrative(self, prompt: str) -> _AssessmentNarrative | None:
         """Ask the LLM for the narrative, giving up after narrative_timeout_seconds.
@@ -170,12 +215,17 @@ class FinalAssessmentGenerator:
         return strengths[: _MAX_LIST_ITEMS - len(lines)] + lines
 
     @staticmethod
-    def _unresolved_weaknesses(weaknesses: list[str], concepts: list[ConceptState]) -> list[str]:
-        """Drop any weakness about a concept a later answer got right.
+    def _unresolved_weaknesses(
+        weaknesses: list[str],
+        concepts: list[ConceptState],
+        untested_claims: list[str] | None = None,
+    ) -> list[str]:
+        """Drop any weakness about a concept a later answer got right, or about an untested claim.
 
         A weakness that names a resolved concept is kept only when it also names a concept
-        that still needs follow-up. When nothing is left, the list says so rather than
-        staying empty or inventing a weakness.
+        that still needs follow-up. A claim nobody asked about directly is never a weakness.
+        When nothing is left, the list says so rather than staying empty or inventing a
+        weakness.
         """
         resolved = [concept.concept for concept in concepts if _is_resolved(concept)]
         unresolved = [concept.concept for concept in concepts if KnowledgeStateTracker.needs_follow_up(concept)]
@@ -187,6 +237,7 @@ class FinalAssessmentGenerator:
                 not any(_mentions(item, name) for name in resolved)
                 or any(_mentions(item, name) for name in unresolved)
             )
+            and not any(_mentions(item, claim) for claim in untested_claims or [])
         ]
         return kept[:_MAX_LIST_ITEMS] or [NO_UNRESOLVED_WEAKNESSES]
 
@@ -197,18 +248,9 @@ class FinalAssessmentGenerator:
         knowledge_state: CandidateKnowledgeState | None,
     ) -> str:
         concept_lines = [
-            f"- {c.concept}: latest status={_latest_status(c)}, confidence={c.confidence}"
-            for c in (knowledge_state.concept_states if knowledge_state else [])
+            _concept_sentence(c) for c in (knowledge_state.concept_states if knowledge_state else [])
         ]
-        claim_lines = [
-            (
-                f"- {c.claim_text}: status=supported after correction "
-                f"(an earlier answer contradicted it), confidence={c.confidence}"
-                if is_supported_after_correction(c)
-                else f"- {c.claim_text}: status={c.status}, confidence={c.confidence}"
-            )
-            for c in (knowledge_state.claim_verifications if knowledge_state else [])
-        ]
+        claim_lines = [_claim_sentence(c) for c in tested_claims(knowledge_state)]
 
         return f"""You are summarizing a completed technical interview for objective: {objective}
 
@@ -221,24 +263,29 @@ Technical knowledge: {dimensions.technical_knowledge}/100
 Knowledge depth: {dimensions.knowledge_depth}/100
 Problem solving: {dimensions.problem_solving}/100
 Communication: {dimensions.communication}/100
-Resume claim accuracy: {dimensions.resume_claim_accuracy if dimensions.resume_claim_accuracy is not None else "not assessed (no resume claims investigated)"}/100
+Resume claim accuracy: {f"{dimensions.resume_claim_accuracy}/100" if dimensions.resume_claim_accuracy is not None else "not scored (no resume claim was asked about directly)"}
 
 === CONCEPT EVIDENCE (the latest state of each concept) ===
 {chr(10).join(concept_lines) if concept_lines else "No concept evidence recorded."}
 
-=== RESUME CLAIM EVIDENCE ===
-{chr(10).join(claim_lines) if claim_lines else "No resume claims were investigated."}
+=== RESUME CLAIMS ASKED ABOUT DIRECTLY ===
+{chr(10).join(claim_lines) if claim_lines else "No resume claim was asked about directly."}
 
 === YOUR TASK ===
 1. List 2-5 concrete strengths supported by the evidence above.
-2. List the weaknesses that are still unresolved: only concepts whose latest status is
-   "incorrect" or "not demonstrated", and resume claims that remain unsupported. If there
-   are none, return an empty list.
+2. List the weaknesses that are still unresolved: only concepts whose latest answer was
+   incorrect or that the candidate did not demonstrate, and the resume claims above that
+   the answers did not support. If there are none, return an empty list.
 3. Write a concise 2-4 sentence evidence-based summary of the candidate's performance.
 
+Write every item as a plain sentence a candidate can read. Never write field names,
+labels such as "status" or "confidence", "name=value" pairs, or words joined with
+underscores.
+
 Do NOT:
-- List a concept as a weakness when its latest status is "demonstrated" or
+- List a concept as a weakness when the candidate demonstrated it or it was
   "{RECOVERED_PHRASE}". Describe a recovered concept as "{RECOVERED_PHRASE}".
+- Mention any resume claim that is not listed above: it was never asked about directly.
 - Invent strengths, weaknesses, or claims not supported by the evidence above.
 - Describe your own reasoning process or how you reached these conclusions.
 - Repeat the raw numeric scores as your summary; write about what the candidate showed.
@@ -257,23 +304,23 @@ Return valid JSON matching the required schema."""
         recovered = [concept for concept in concept_states if concept.recovered and not concept.incorrect]
 
         strengths = [
-            f"Demonstrated {concept.concept} with {concept.confidence} confidence."
+            f"Demonstrated {readable_concept(concept.concept)} clearly, with strong evidence."
             for concept in steady
             if concept.confidence == "high"
         ]
         if not strengths:
-            strengths = [f"Demonstrated {concept.concept}." for concept in steady]
+            strengths = [f"Demonstrated {readable_concept(concept.concept)}." for concept in steady]
         strengths = FinalAssessmentGenerator._with_recoveries(strengths[:_MAX_LIST_ITEMS], recovered)
         if not strengths:
             strengths = ["No clear strengths were established from the available evidence."]
 
         not_demonstrated = [
-            f"{concept.concept} was not demonstrated."
+            f"{readable_concept(concept.concept)} was not demonstrated."
             for concept in concept_states
             if concept.missing and not concept.demonstrated and not concept.incorrect
         ]
         incorrect = [
-            f"{concept.concept} showed an incorrect or misunderstood explanation."
+            f"{readable_concept(concept.concept)} showed an incorrect or misunderstood explanation."
             for concept in concept_states
             if concept.incorrect
         ]
@@ -281,10 +328,13 @@ Return valid JSON matching the required schema."""
 
         claim_sentence = ""
         if dimensions.resume_claim_accuracy is not None:
-            claim_sentence = f" Resume claim accuracy scored {dimensions.resume_claim_accuracy}/100 based on the claims investigated."
+            claim_sentence = (
+                f" Resume claim accuracy scored {dimensions.resume_claim_accuracy}/100, based on the "
+                "resume claims the interview asked about directly."
+            )
         recovery_sentence = ""
         if recovered:
-            names = ", ".join(concept.concept for concept in recovered[:3])
+            names = ", ".join(readable_concept(concept.concept) for concept in recovered[:3])
             recovery_sentence = f" {names} {'was' if len(recovered) == 1 else 'were'} {RECOVERED_PHRASE}."
 
         summary = (

@@ -157,6 +157,13 @@ def _service(session, interview, profile) -> InterviewTurnService:
     )
 
 
+def _ask_about_accuracy(service: InterviewTurnService, profile) -> None:
+    """Make the opening question one that asks about the accuracy claim directly."""
+    question = service.current_question.model_copy(update={"resume_claim_id": profile.claims[0].claim_id})
+    service.current_question = question
+    service.asked_questions[-1] = question
+
+
 def test_candidate_is_created_with_a_stable_id(session):
     """A candidate row is stored and retrievable by its generated id."""
     candidate = candidate_repository.create_candidate(
@@ -284,6 +291,7 @@ def test_claim_references_stay_stable_across_turns(session):
     ]
 
     service.start_interview()
+    _ask_about_accuracy(service, profile)
     service.submit_answer("We measured an 18% lift against the baseline.")
     service.submit_answer("The baseline was the previous production model.")
     session.commit()
@@ -307,6 +315,7 @@ def test_interview_can_be_reloaded_after_the_service_is_recreated(session):
     ]
 
     service.start_interview()
+    _ask_about_accuracy(service, profile)
     next_question = service.submit_answer("We measured an 18% lift against the baseline.")
     session.commit()
 
@@ -340,6 +349,7 @@ def test_pending_claims_are_tracked_by_their_stable_claim_id(session):
     ]
 
     service.start_interview()
+    _ask_about_accuracy(service, profile)
     service.submit_answer("We measured an 18% lift against the baseline.")
     service.submit_answer("The baseline was the previous production model.")
     session.commit()
@@ -391,6 +401,7 @@ def test_accumulated_evidence_survives_reloading_and_continues(session):
     ]
 
     service.start_interview()
+    _ask_about_accuracy(service, profile)
     service.submit_answer("We measured an 18% lift against the baseline.")
     session.commit()
 

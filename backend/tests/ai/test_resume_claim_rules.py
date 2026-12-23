@@ -34,7 +34,9 @@ def _claim() -> Claim:
     return Claim(claim_text=CLAIM, category="technical", resume_evidence="Built a recommender in Python and Spark.")
 
 
-def _verify(analysis: AnswerAnalysis, previous: ClaimVerification | None = None) -> ClaimVerification:
+def _verify(
+    analysis: AnswerAnalysis, previous: ClaimVerification | None = None, asked: bool = False
+) -> ClaimVerification:
     tracker = KnowledgeStateTracker()
     state = tracker.update_from_answer(
         question="How did you use Spark?",
@@ -42,6 +44,7 @@ def _verify(analysis: AnswerAnalysis, previous: ClaimVerification | None = None)
         answer_analysis=analysis,
         current_state=None,
         resume_claims=[_claim()],
+        asked_claim_id=_claim().identity if asked else None,
     )
     verification = state.claim_verifications[0]
     if previous is None:
@@ -74,22 +77,56 @@ def test_a_claim_is_never_supported_without_shown_evidence():
 
 
 def test_a_claim_that_only_came_up_is_not_tested():
-    for relationship in ("unrelated", NOT_VERIFIED):
-        assert _verify(_analysis(relationship, None)).tested is False
-    # A vague answer tests nothing, whatever link the model gave it.
-    assert _verify(_analysis("supports", "Spark.", completeness="vague")).tested is False
+    # Whatever the answer said about it, a claim no question asked about is not tested.
+    for relationship, evidence in [
+        ("unrelated", None),
+        (NOT_VERIFIED, None),
+        ("supports", "Partitioned the ratings by user in Spark."),
+        ("contradicts", "Said the service used pandas only."),
+        ("clarifies", "Used Spark for the batch job only."),
+    ]:
+        assert _verify(_analysis(relationship, evidence)).tested is False
 
 
-def test_supported_contradicted_or_clarified_claims_are_tested():
-    assert _verify(_analysis("supports", "Partitioned the ratings by user in Spark.")).tested is True
-    assert _verify(_analysis("contradicts", "Said the service used pandas only.")).tested is True
-    assert _verify(_analysis("clarifies", "Used Spark for the batch job only.")).tested is True
+def test_only_a_claim_asked_about_directly_is_tested():
+    assert _verify(_analysis("supports", "Partitioned the ratings by user in Spark."), asked=True).tested is True
+    assert _verify(_analysis("contradicts", "Said the service used pandas only."), asked=True).tested is True
+    # Asked directly, even an answer that never names the claim tests it.
+    asked = _verify(_analysis("unrelated", None), asked=True)
+    assert asked.tested is True
+    assert asked.status == "uncertain"
 
 
 def test_once_tested_a_claim_stays_tested():
-    tested = _verify(_analysis("clarifies", "Used Spark for the batch job only."))
-    later = _verify(_analysis("unrelated", None), previous=tested)
+    tested = _verify(_analysis("clarifies", "Used Spark for the batch job only."), asked=True)
+    later = _verify(_analysis("supports", "Spark again."), previous=tested)
     assert later.tested is True
+
+
+def test_a_directly_asked_claim_the_candidate_does_not_know_is_not_supported():
+    tracker = KnowledgeStateTracker()
+    state = tracker.update_from_answer(
+        question="How did you use Spark?",
+        answer="I don't know.",
+        answer_analysis=_analysis("unrelated", None),
+        resume_claims=[_claim()],
+        asked_claim_id=_claim().identity,
+        dont_know=True,
+    )
+    (verification,) = state.claim_verifications
+    assert verification.tested is True
+    assert (verification.status, verification.confidence) == ("unsupported", "low")
+    assert "vague" not in " ".join(verification.notes).lower()
+
+
+def test_a_claim_that_only_came_up_is_never_resolved():
+    # Supported strongly, but never asked: it stays pending so it can still be asked.
+    tracker = KnowledgeStateTracker()
+    analysis = _analysis("supports", "Partitioned the ratings by user in Spark.")
+    analysis = analysis.model_copy(update={"evidence": ["a", "b"]})
+    state = tracker.update_from_answer("Q", "A", analysis, resume_claims=[_claim()])
+    assert state.claim_verifications[0].tested is False
+    assert tracker.sufficiently_verified_claim_ids(state) == []
 
 
 def test_records_stored_before_the_field_read_as_tested():

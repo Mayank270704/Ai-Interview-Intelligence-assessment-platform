@@ -177,20 +177,34 @@ class KnowledgeStateTracker:
         resume_claims: list[Claim],
         answer_analysis: AnswerAnalysis,
         accumulated: list[ClaimVerification],
+        asked_claim_id: str | None = None,
+        dont_know: bool = False,
     ) -> list[ClaimVerification]:
-        """Verify the claims this answer touches and merge them into earlier verifications."""
+        """Verify the claims this answer touches and merge them into earlier verifications.
+
+        The claim the question asked about directly is always verified, even when the
+        answer never names it; any other claim is recorded only when the answer
+        refers to it, and stays untested.
+        """
         verifications = [entry.model_copy(deep=True) for entry in accumulated]
         positions = {
             entry.identity: index for index, entry in enumerate(verifications)
         }
 
-        for claim in self._claims_referenced_by_answer(resume_claims, answer_analysis):
+        claims = self._claims_referenced_by_answer(resume_claims, answer_analysis)
+        asked = next((claim for claim in resume_claims if asked_claim_id and claim.identity == asked_claim_id), None)
+        if asked is not None and all(claim.identity != asked.identity for claim in claims):
+            claims.append(asked)
+
+        for claim in claims:
             key = claim.identity
             index = positions.get(key)
             verification = self.verify_resume_claim(
                 claim,
                 answer_analysis=answer_analysis,
                 previous_verification=verifications[index] if index is not None else None,
+                asked=asked is not None and claim.identity == asked.identity,
+                dont_know=dont_know,
             )
             if index is None:
                 verifications.append(verification)
@@ -202,11 +216,17 @@ class KnowledgeStateTracker:
 
     @staticmethod
     def sufficiently_verified_claim_ids(state: CandidateKnowledgeState) -> list[str]:
-        """Stable ids of the claims whose accumulated evidence resolves them."""
+        """Stable ids of the claims whose accumulated evidence resolves them.
+
+        Only a claim the interview asked about directly can be resolved: one that an
+        answer merely mentioned stays pending, so it can still be asked.
+        """
         return [
             verification.identity
             for verification in state.claim_verifications
-            if verification.status == "supported" and verification.confidence == "high"
+            if verification.tested
+            and verification.status == "supported"
+            and verification.confidence == "high"
         ]
 
     def update_from_answer(
@@ -217,8 +237,15 @@ class KnowledgeStateTracker:
         answer_evaluation: AnswerEvaluation | None = None,
         current_state: CandidateKnowledgeState | None = None,
         resume_claims: list[Claim] | None = None,
+        asked_claim_id: str | None = None,
+        dont_know: bool = False,
     ) -> CandidateKnowledgeState:
-        """Merge the evidence from this answer into the knowledge state accumulated so far."""
+        """Merge the evidence from this answer into the knowledge state accumulated so far.
+
+        asked_claim_id names the resume claim the question asked about directly, the
+        only claim this answer can test. dont_know marks an answer in which the
+        candidate said they don't know.
+        """
         accumulated = list(current_state.concept_states) if current_state else []
         # The analyser already reuses tracked names; this keeps a respelled name from
         # opening a second entry for the same concept.
@@ -259,6 +286,8 @@ class KnowledgeStateTracker:
             resume_claims or [],
             answer_analysis,
             current_state.claim_verifications if current_state else [],
+            asked_claim_id=asked_claim_id,
+            dont_know=dont_know,
         )
 
         return CandidateKnowledgeState(
@@ -319,12 +348,19 @@ class KnowledgeStateTracker:
         claim: Claim,
         answer_analysis: AnswerAnalysis,
         previous_verification: ClaimVerification | None = None,
+        asked: bool = False,
+        dont_know: bool = False,
     ) -> ClaimVerification:
         """Verify a resume claim, accumulating evidence from any earlier verification.
 
         Only a conflicting statement contradicts a claim. A vague or off-topic answer leaves
         it not verified (uncertain), whatever relationship the analysis gave it, so it never
         changes an earlier verification.
+
+        A claim is tested only by a question that asked about it directly (asked=True).
+        One an answer merely mentions is recorded as not tested: it is shown as "Not
+        tested" and never scored. When asked directly and the candidate says they don't
+        know, the claim is recorded as not supported, with low confidence.
         """
         related = answer_analysis.resume_claim_relationships
         matching = [item for item in related if item.claim_text.lower() == claim.claim_text.lower()]
@@ -332,12 +368,16 @@ class KnowledgeStateTracker:
         inconclusive = is_inconclusive(answer_analysis)
         support = "supports" in relationships and not inconclusive
         contradiction = "contradicts" in relationships and not inconclusive
-        tested = not inconclusive and bool(relationships & {"supports", "contradicts", "clarifies"})
+        tested = asked
+        declined = asked and dont_know and not support
         evidence = [item.evidence for item in matching if item.evidence]
         evidence.extend(answer_analysis.evidence)
         evidence = list(dict.fromkeys(evidence))
 
-        if inconclusive:
+        if declined:
+            status = "unsupported"
+            confidence = "low"
+        elif inconclusive:
             status = "uncertain"
             confidence = "low"
         elif contradiction:
@@ -357,7 +397,9 @@ class KnowledgeStateTracker:
             confidence = "low"
 
         notes = []
-        if inconclusive:
+        if declined:
+            notes.append("Asked directly, the candidate said they did not know, so the claim was not supported.")
+        elif inconclusive:
             notes.append(
                 "Not verified: the answer was too vague or off-topic to support or contradict the claim."
             )

@@ -71,12 +71,14 @@ def _weighted_average(scored: list[tuple[float, float]]) -> int:
 def _score_claim_verifications(claims: list[ClaimVerification]) -> int | None:
     """Score resume claim accuracy from the interview's accumulated claim verifications.
 
-    Returns None when no resume claim was ever investigated during the interview,
+    Only claims a question asked about directly are scored. A claim that only came up
+    in an answer is "Not tested" and left out. Returns None when no claim was tested,
     since a claim-accuracy score would otherwise be invented without evidence.
     """
-    if not claims:
+    tested = [claim for claim in claims if claim.tested]
+    if not tested:
         return None
-    scores = [_score_claim(claim) for claim in claims]
+    scores = [_score_claim(claim) for claim in tested]
     return _clamp(sum(scores) / len(scores))
 
 

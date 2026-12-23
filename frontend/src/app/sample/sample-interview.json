@@ -187,7 +187,8 @@
           "intent": "INVESTIGATE_CLAIM",
           "evaluation_focus": [
             "caching"
-          ]
+          ],
+          "resume_claim_id": "sample-claim-cache"
         },
         "answer": "It was a read-through cache in front of the product and pricing endpoints. Keys were the endpoint plus normalised query parameters, values had a 5-minute TTL with jitter so they didn't all expire at once, and on a miss one request rebuilt the value while the others waited on a short lock. We measured p95 for two weeks before and after with the same load test and production traces; the endpoints behind the cache went from about 220 ms to about 130 ms, which is where the 40% figure comes from.",
         "answer_analysis": {
@@ -275,7 +276,8 @@
           "intent": "DEEPEN",
           "evaluation_focus": [
             "cache invalidation"
-          ]
+          ],
+          "resume_claim_id": null
         },
         "answer": "We made sure the cache stayed fresh. If something changed it would update fairly quickly, and the TTL handled most of it, so it wasn't really a problem in practice.",
         "answer_analysis": {
@@ -341,7 +343,8 @@
           "intent": "INVESTIGATE_CLAIM",
           "evaluation_focus": [
             "transaction isolation"
-          ]
+          ],
+          "resume_claim_id": "sample-claim-billing"
         },
         "answer": "PostgreSQL uses Serializable by default, so concurrent payments can't cause anomalies. We didn't need to think about it much.",
         "answer_analysis": {
@@ -414,7 +417,8 @@
           "intent": "CHALLENGE",
           "evaluation_focus": [
             "transaction isolation"
-          ]
+          ],
+          "resume_claim_id": null
         },
         "answer": "No, I had that wrong. The default is Read Committed. Each statement sees data committed before it started, so two transactions can both read the same balance and the second write overwrites the first: a lost update. In the billing service we avoided that with SELECT ... FOR UPDATE on the account row, or an atomic UPDATE balance = balance - amount with a check, and we used Serializable with retries only for the end-of-day reconciliation.",
         "answer_analysis": {
@@ -495,7 +499,8 @@
           "intent": "INVESTIGATE_CLAIM",
           "evaluation_focus": [
             "idempotency"
-          ]
+          ],
+          "resume_claim_id": "sample-claim-pipeline"
         },
         "answer": "Every event carries an idempotency key from the producer. The consumer inserts that key into a processed_events table with a unique constraint in the same transaction as the order change, so a duplicate fails the insert and is skipped. Outgoing events go through an outbox table written in that same transaction and published by a separate relay, so we never publish an event for a change that rolled back. Side effects like charging a card also pass the key to the payment provider, which deduplicates on its side.",
         "answer_analysis": {
@@ -585,16 +590,16 @@
     "communication": 83,
     "resume_claim_accuracy": 88,
     "strengths": [
-      "Demonstrated caching with high confidence.",
-      "Demonstrated cache stampede protection with high confidence.",
-      "Demonstrated performance measurement with high confidence.",
-      "Demonstrated row locking with high confidence.",
+      "Demonstrated caching clearly, with strong evidence.",
+      "Demonstrated cache stampede protection clearly, with strong evidence.",
+      "Demonstrated performance measurement clearly, with strong evidence.",
+      "Demonstrated row locking clearly, with strong evidence.",
       "transaction isolation: recovered after a follow-up."
     ],
     "weaknesses": [
       "cache invalidation was not demonstrated."
     ],
-    "summary": "Across the interview on Backend engineer, the candidate scored 77/100 overall, with technical knowledge at 73/100, knowledge depth at 67/100, problem solving at 75/100, and communication at 83/100. Resume claim accuracy scored 88/100 based on the claims investigated. transaction isolation was recovered after a follow-up.",
+    "summary": "Across the interview on Backend engineer, the candidate scored 77/100 overall, with technical knowledge at 73/100, knowledge depth at 67/100, problem solving at 75/100, and communication at 83/100. Resume claim accuracy scored 88/100, based on the resume claims the interview asked about directly. transaction isolation was recovered after a follow-up.",
     "turns_assessed": 5,
     "created_at": "2026-01-15T10:20:00Z"
   }

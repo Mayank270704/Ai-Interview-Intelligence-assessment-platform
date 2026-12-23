@@ -137,7 +137,10 @@ def _claim_state(*relationships: str) -> ClaimVerification:
     tracker = KnowledgeStateTracker()
     state = None
     for relationship in relationships:
-        state = tracker.update_from_answer("Q", "A", _claim_turn(relationship), current_state=state, resume_claims=[_claim()])
+        state = tracker.update_from_answer(
+            "Q", "A", _claim_turn(relationship), current_state=state, resume_claims=[_claim()],
+            asked_claim_id=_claim().identity,
+        )
     (verification,) = state.claim_verifications
     return verification
 
@@ -191,7 +194,9 @@ def _verify(*turns: AnswerAnalysis) -> ClaimVerification:
     tracker = KnowledgeStateTracker()
     state = None
     for analysis in turns:
-        state = tracker.update_from_answer("Q", "A", analysis, current_state=state, resume_claims=[_claim()])
+        state = tracker.update_from_answer(
+            "Q", "A", analysis, current_state=state, resume_claims=[_claim()], asked_claim_id=_claim().identity
+        )
     (verification,) = state.claim_verifications
     return verification
 
@@ -306,10 +311,12 @@ def test_the_prompt_gives_each_concepts_latest_state_and_forbids_resolved_weakne
     generator.generate("i1", "APIs", [_evaluation()], _state())
 
     prompt = generator.llm_client.generate_structured.call_args[0][0]
-    assert "- idempotency: latest status=recovered after a follow-up" in prompt
-    assert "- circuit breakers: latest status=not demonstrated" in prompt
+    assert "- idempotency: recovered after a follow-up: an earlier answer was wrong" in prompt
+    assert "- circuit breakers: the candidate did not demonstrate it" in prompt
+    # Plain sentences only: no stored field names for the model to copy.
+    assert "status=" not in prompt and "confidence=" not in prompt
     assert 'Describe a recovered concept as "recovered after a follow-up"' in prompt
-    assert "If there\n   are none, return an empty list." in prompt
+    assert "If there are none, return an empty list." in " ".join(prompt.split())
 
 
 def test_a_weakness_about_a_recovered_concept_is_removed():

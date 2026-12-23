@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import logging
+import re
 from typing import Any
 
 from app.ai.llm.client import LLMClient
-from app.ai.question_engine.experience import estimate_experience_years, experience_level_note
+from app.ai.question_engine.experience import (
+    JUNIOR_MAX_YEARS,
+    estimate_experience_years,
+    experience_level_note,
+)
 from app.core.exceptions import UsageRefusal
 from app.schemas.evaluation import AnswerEvaluation
 from app.schemas.interview_decision import InterviewDecision
@@ -13,6 +19,43 @@ from app.schemas.knowledge import RetrievedKnowledge
 from app.schemas.knowledge_state import CandidateKnowledgeState
 from app.schemas.question import GeneratedQuestion, QuestionDifficulty
 from app.schemas.resume import CandidateProfile
+
+logger = logging.getLogger(__name__)
+
+# Topics beyond what an early-career candidate can be expected to have built. A term
+# that appears in the candidate's own resume is allowed: it is their work.
+_BEYOND_EARLY_CAREER = re.compile(
+    r"\b(billions?|trillions?|hundreds of millions|tens of millions|millions of"
+    r"|petabytes?|terabytes?|planet[- ]scale|internet[- ]scale|web[- ]scale|hyperscale"
+    r"|massive scale|at scale|shard(?:s|ed|ing)?|quantiz\w*|multi[- ]region|globally distributed"
+    r"|distributed clusters?|consensus protocols?|paxos|raft)\b",
+    re.IGNORECASE,
+)
+
+EARLY_CAREER_SCOPE = """=== SCOPE FOR AN EARLY-CAREER CANDIDATE ===
+This candidate has 0-2 years of work experience or is a student. Limit what the question
+asks about, not only how hard it is:
+- Ask about what they built and how it works, why they made a choice, the basic trade-offs
+  they would have met, and small-scale next steps (testing it, handling more users or data
+  than their project had, improving one part).
+- Do not ask about billion-scale or internet-scale systems, distributed clusters, sharding,
+  vector quantization or compression at scale, research-level techniques, or production
+  operations their resume does not describe.
+- If the target concept is advanced, ask about its basic idea as it applies to their own
+  project."""
+
+
+def beyond_early_career(question: str, candidate_context: str) -> list[str]:
+    """Advanced topics the question raises that the candidate's resume never mentions."""
+    context = candidate_context.lower()
+    found = [match.group(0) for match in _BEYOND_EARLY_CAREER.finditer(question)]
+    return list(dict.fromkeys(term for term in found if term.lower() not in context))
+
+
+def is_early_career(candidate_profile: CandidateProfile | None) -> bool:
+    """0-2 years of work on the resume, including none at all."""
+    years = estimate_experience_years(candidate_profile)
+    return years is not None and years <= JUNIOR_MAX_YEARS
 
 
 class QuestionGenerator:
@@ -162,6 +205,7 @@ class QuestionGenerator:
         recent_turns: list[dict[str, Any]] | None,
         explored_concepts: list[str] | None,
         retrieved_knowledge: list[RetrievedKnowledge] | None,
+        early_career: bool = False,
     ) -> str:
         """Build the prompt that turns the decision into a single interview question."""
         explored = ", ".join(explored_concepts[:15]) if explored_concepts else "None"
@@ -214,7 +258,7 @@ question what the evaluation found to be correct, incorrect, or missing.
 
 === ALREADY EXPLORED CONCEPTS ===
 {explored}
-
+{chr(10) + EARLY_CAREER_SCOPE + chr(10) if early_career else ""}
 === RULES ===
 - Ask exactly one question, phrased the way a human interviewer would speak it.
 - The question must carry out the decided action on the target concept.
@@ -246,8 +290,17 @@ Return valid JSON matching the GeneratedQuestion schema.
         recent_turns: list[dict[str, Any]] | None = None,
         explored_concepts: list[str] | None = None,
         retrieved_knowledge: list[RetrievedKnowledge] | None = None,
+        early_career: bool | None = None,
     ) -> GeneratedQuestion:
-        """Generate the interview question that expresses the given decision."""
+        """Generate the interview question that expresses the given decision.
+
+        For an early-career candidate (0-2 years, unless they chose hard; by default
+        read from the resume) the question's content is kept to their level, and a
+        draft that raises large-scale topics their resume never mentions is asked
+        again once with that pointed out.
+        """
+        if early_career is None:
+            early_career = is_early_career(candidate_profile)
         target_concept = self._resolve_target_concept(decision)
         if not target_concept:
             raise ValueError(
@@ -272,8 +325,32 @@ Return valid JSON matching the GeneratedQuestion schema.
             recent_turns=recent_turns,
             explored_concepts=explored_concepts,
             retrieved_knowledge=retrieved_knowledge,
+            early_career=early_career,
         )
 
+        generated = self._request(prompt)
+        if early_career:
+            beyond = beyond_early_career(generated.question, self._build_candidate_context(candidate_profile))
+            if beyond:
+                logger.info("Question went beyond an early-career level (%s); asking again.", ", ".join(beyond))
+                generated = self._request(
+                    prompt
+                    + "\nYour previous draft asked about "
+                    + ", ".join(beyond)
+                    + ", which is beyond this candidate's level. Ask about their own project at a small scale instead.\n"
+                )
+
+        return generated.model_copy(
+            update={
+                "question": generated.question.strip(),
+                "target_concept": target_concept,
+                "difficulty": difficulty,
+                "intent": decision.action,
+                "resume_claim_id": decision.resume_claim_id if decision.action == "INVESTIGATE_CLAIM" else None,
+            }
+        )
+
+    def _request(self, prompt: str) -> GeneratedQuestion:
         try:
             generated = self.llm_client.generate_structured(prompt, GeneratedQuestion)
         except UsageRefusal:
@@ -283,12 +360,4 @@ Return valid JSON matching the GeneratedQuestion schema.
 
         if not generated.question.strip():
             raise ValueError("Generated question is empty.")
-
-        return generated.model_copy(
-            update={
-                "question": generated.question.strip(),
-                "target_concept": target_concept,
-                "difficulty": difficulty,
-                "intent": decision.action,
-            }
-        )
+        return generated
