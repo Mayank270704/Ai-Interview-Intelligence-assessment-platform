@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
-import { INVITE_URL } from "@/services/auth/signups";
 import { withNext } from "@/services/auth/redirect";
+import { INVITE_EMAIL, inviteMailto } from "@/services/auth/signups";
 
 import styles from "../auth.module.css";
+import CopyAddress from "./CopyAddress";
 
 /** Signup while accounts are invite only: the sample report, or ask for an invite. */
 export default function InviteOnly() {
@@ -26,10 +27,11 @@ export default function InviteOnly() {
         <Link href="/sample" className={styles.primaryButton}>
           Read the sample report
         </Link>
-        <a href={INVITE_URL} className={styles.secondaryButton}>
-          Ask for an invite on LinkedIn
+        <a href={inviteMailto()} className={styles.secondaryButton}>
+          Ask for an invite by email
         </a>
       </div>
+      <CopyAddress address={INVITE_EMAIL} />
 
       <p className={styles.switch}>
         Already have an account? <Link href={withNext("/login", rawNext)}>Log in</Link>

@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { INVITE_URL, parseSignupsOpen, signupLinkLabel } from "./signups.ts";
+import {
+  INVITE_BODY,
+  INVITE_EMAIL,
+  INVITE_SUBJECT,
+  inviteMailto,
+  parseSignupsOpen,
+  signupLinkLabel,
+} from "./signups.ts";
 import { WAVE_BAR_COUNT, WAVE_COLOURS, displayName, showcaseClaims, waveBars, waveColour } from "./showcase.ts";
 
 const sample = JSON.parse(
@@ -30,8 +37,49 @@ test("the header offers an invite while signups are closed", () => {
   assert.match(source("../../components/HeaderNav.tsx"), /signupLinkLabel\(SIGNUPS_OPEN\)/);
 });
 
-test("the invite link goes to the LinkedIn profile", () => {
-  assert.equal(INVITE_URL, "https://www.linkedin.com/in/mayank-swaroop-nandan-a096aa327/");
+test("the invite request is an email with the subject and body filled in", () => {
+  assert.equal(INVITE_EMAIL, "mayanknandan27@gmail.com");
+  assert.equal(INVITE_SUBJECT, "Invite request: Interview Intelligence");
+  assert.equal(INVITE_BODY, "Hi Mayank, I'd like to try Interview Intelligence.\nMy name:\nWhy I'd like to try it:");
+  assert.equal(
+    inviteMailto(),
+    "mailto:mayanknandan27@gmail.com" +
+      "?subject=Invite%20request%3A%20Interview%20Intelligence" +
+      "&body=Hi%20Mayank%2C%20I'd%20like%20to%20try%20Interview%20Intelligence.%0D%0AMy%20name%3A%0D%0AWhy%20I'd%20like%20to%20try%20it%3A",
+  );
+});
+
+test("the mailto link decodes back to exactly the subject and body", () => {
+  const url = new URL(inviteMailto());
+  assert.equal(url.protocol, "mailto:");
+  assert.equal(url.pathname, INVITE_EMAIL);
+  const query = new URLSearchParams(url.search);
+  assert.equal(query.get("subject"), INVITE_SUBJECT);
+  assert.equal(query.get("body"), INVITE_BODY.replace(/\n/g, "\r\n"));
+  // Spaces are %20: "+" means a literal plus in a mailto: link.
+  assert.doesNotMatch(inviteMailto(), /\+/);
+  // Characters that would break the query are encoded in the values.
+  const tricky = inviteMailto("a@example.com", "A & B = C?", "x#y\nz");
+  assert.equal(tricky, "mailto:a@example.com?subject=A%20%26%20B%20%3D%20C%3F&body=x%23y%0D%0Az");
+});
+
+test("the signup page uses the address constant, offers a copy fallback, and no longer links to LinkedIn", () => {
+  const page = source("../../app/(auth)/signup/InviteOnly.tsx");
+  assert.match(page, /href=\{inviteMailto\(\)\}/);
+  assert.match(page, />\s*Ask for an invite by email\s*</);
+  assert.match(page, /<CopyAddress address=\{INVITE_EMAIL\} \/>/);
+  assert.doesNotMatch(page, /@gmail\.com|linkedin/i);
+  assert.doesNotMatch(source("./signups.ts"), /linkedin/i);
+
+  const copy = source("../../app/(auth)/signup/CopyAddress.tsx");
+  assert.match(copy, /Or write to/);
+  assert.match(copy, /navigator\.clipboard\.writeText\(address\)/);
+  assert.match(copy, /"Copied" : "Copy"/);
+  // Screen readers hear the result, and the button names what it copies.
+  assert.match(copy, /role="status" aria-live="polite"/);
+  assert.match(copy, /Email address copied\./);
+  assert.match(copy, /<span className="visually-hidden"> email address<\/span>/);
+  assert.match(copy, /type="button"/);
 });
 
 /* --- Voice wave -------------------------------------------------------------------- */

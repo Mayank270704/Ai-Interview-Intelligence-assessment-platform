@@ -234,6 +234,44 @@
   gap: 14px;
 }
 
+/* "Or write to ..." under the invite button, for visitors with no email app. */
+.writeTo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 16px 0 0;
+  color: var(--auth-muted);
+  font-size: 0.9375rem;
+}
+.address {
+  color: var(--auth-ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.copyButton {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1.5px solid var(--auth-border);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--auth-ink);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.copyButton:hover {
+  border-color: #9aa6bb;
+  background: var(--auth-field);
+}
+.copyButton:focus-visible {
+  outline: 3px solid var(--auth-focus);
+  outline-offset: 2px;
+}
+
 .switch {
   margin: 32px 0 0;
   color: var(--auth-muted);
