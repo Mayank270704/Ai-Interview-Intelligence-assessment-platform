@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.ai.llm.model_check import start_model_check
 from app.api.v1.auth import router as auth_router
 from app.api.v1.candidates import router as candidates_router
 from app.api.v1.health import router as health_router
@@ -49,6 +50,8 @@ async def lifespan(_: FastAPI):
             "Running on Render with TRUSTED_PROXY_HOPS=0: every visitor arrives from Render's "
             "proxy address. Login limits stay per account, but set TRUSTED_PROXY_HOPS (see README)."
         )
+    if config.GEMINI_MODEL_CHECK and config.LLM_PROVIDER == "gemini" and config.GEMINI_API_KEY:
+        start_model_check(config.GEMINI_API_KEY, config.GEMINI_MODEL)
     yield
 
 

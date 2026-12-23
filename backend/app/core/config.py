@@ -10,6 +10,8 @@ APP_NAME = os.getenv("APP_NAME", "AI Interview Intelligence API")
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "gemini").lower()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
+# At startup, look GEMINI_MODEL up once and log an error if it doesn't exist.
+GEMINI_MODEL_CHECK = os.getenv("GEMINI_MODEL_CHECK", "true").strip().lower() != "false"
 # Reasoning effort for the structured-output calls. Gemini 3 models reason before
 # answering, which on a pure extraction task costs minutes of latency for no gain
 # in the extracted fields. Set to an empty value to send no thinking configuration

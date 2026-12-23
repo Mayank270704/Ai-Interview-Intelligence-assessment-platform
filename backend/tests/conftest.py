@@ -85,3 +85,11 @@ def usage_counters(monkeypatch):
     yield factory
     usage.use_session_factory(None)
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def no_startup_model_check(monkeypatch):
+    """The startup GEMINI_MODEL lookup is a network call; tests call check_model directly."""
+    from app.core import config
+
+    monkeypatch.setattr(config, "GEMINI_MODEL_CHECK", False)
