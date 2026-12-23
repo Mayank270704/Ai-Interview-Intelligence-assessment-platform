@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { interviewFlowSteps, profileHref } from "@/components/flow/interviewFlow";
 import {
@@ -28,7 +28,9 @@ import {
   FORMATS,
   type InterviewFormat,
   browserRecordingEnvironment,
+  difficultyCeilingNote,
   difficultyLabel,
+  difficultySuggestionNote,
   formatLabel,
   interviewRoomHref,
   objectiveSuggestions,
@@ -37,6 +39,7 @@ import {
   startErrorMessage,
   validateObjective,
 } from "@/services/interview/setup";
+import { listResumes } from "@/services/resume";
 import { recallProfile } from "@/services/resume/profile-memory";
 
 import styles from "./setup.module.css";
@@ -56,10 +59,38 @@ function Setup({ resumeId }: { resumeId: string }) {
 
   const objective = useValidatedField(validateObjective);
   const [difficulty, setDifficulty] = useState<QuestionDifficulty>(DEFAULT_DIFFICULTY);
+  const [experience, setExperience] = useState<{
+    years: number | null;
+    suggested: QuestionDifficulty | null;
+  } | null>(null);
+  // Once the candidate picks a level, a late-arriving suggestion must not override it.
+  const difficultyTouched = useRef(false);
   const [format, setFormat] = useState<InterviewFormat>(DEFAULT_FORMAT);
   const [support, setSupport] = useState<Record<InterviewFormat, boolean>>({ text: true, voice: true, video: true });
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<{ kind: "resume" | "retryable"; message: string } | null>(null);
+
+  // The starting level is suggested from the years of work on the resume. Optional:
+  // if the list can't be loaded, the form keeps its default.
+  useEffect(() => {
+    let cancelled = false;
+    listResumes()
+      .then((response) => {
+        const item = response.items.find((entry) => entry.resume_id === resumeId);
+        if (cancelled || !item) {
+          return;
+        }
+        const suggested = item.suggested_difficulty ?? null;
+        setExperience({ years: item.experience_years ?? null, suggested });
+        if (suggested && !difficultyTouched.current) {
+          setDifficulty(suggested);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [resumeId]);
 
   // Checked after mount (browser APIs); asks for no permission.
   useEffect(() => {
@@ -103,6 +134,8 @@ function Setup({ resumeId }: { resumeId: string }) {
   };
 
   const selectedDifficulty = DIFFICULTIES.find((option) => option.value === difficulty);
+  const suggestionNote = difficultySuggestionNote(experience?.years, experience?.suggested);
+  const ceilingNote = difficultyCeilingNote(experience?.years, difficulty);
   const resumeLabel = profile
     ? (profile.identity.full_name ?? remembered?.fileName ?? "Your resume")
     : "Your saved resume";
@@ -200,7 +233,10 @@ function Setup({ resumeId }: { resumeId: string }) {
             <SegmentedControl
               legend="Starting difficulty"
               value={difficulty}
-              onChange={setDifficulty}
+              onChange={(value) => {
+                difficultyTouched.current = true;
+                setDifficulty(value);
+              }}
               disabled={submitting}
               hint="Where the interview starts. It moves up or down one level as you answer."
               options={DIFFICULTIES.map(({ value, label }) => ({ value, label }))}
@@ -208,6 +244,8 @@ function Setup({ resumeId }: { resumeId: string }) {
             <p className={styles.choiceNote} aria-live="polite">
               <strong>{selectedDifficulty?.label}:</strong> {selectedDifficulty?.description}
             </p>
+            {suggestionNote && <p className={styles.choiceNote}>{suggestionNote}</p>}
+            {ceilingNote && <p className={styles.choiceNote}>{ceilingNote}</p>}
           </section>
 
           <section aria-labelledby="setup-format-title" className={styles.group}>

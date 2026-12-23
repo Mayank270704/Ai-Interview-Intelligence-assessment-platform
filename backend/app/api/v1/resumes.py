@@ -4,10 +4,12 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.ai.ats.scorer import InvalidJobDescriptionError, score_resume
 from app.ai.llm.gemini_provider import ContentBlockedError
+from app.ai.question_engine.experience import estimate_experience_years, suggest_difficulty
 from app.ai.resume_intelligence.pdf_processor import PDFExtractionError
 from app.ai.resume_intelligence.processor import ResumeProcessor
 from app.core.security import ensure_owner, get_current_user
@@ -17,6 +19,7 @@ from app.db.database import get_session
 from app.db.repositories import candidate_repository, resume_repository
 from app.db.supabase_auth import AuthenticatedUser
 from app.schemas.ats import ATSScoreRequest, ATSScoreResponse
+from app.schemas.resume import CandidateProfile
 from app.schemas.interview import (
     ResumeCreateRequest,
     ResumeCreateResponse,
@@ -66,6 +69,7 @@ def list_resumes(
     for summary in resume_repository.list_resumes_for_owner(session, current_user.id):
         profile = summary.resume.profile or {}
         identity = profile.get("identity") or {}
+        years = _experience_years(profile)
         items.append(
             ResumeListItem(
                 resume_id=summary.resume.id,
@@ -75,9 +79,19 @@ def list_resumes(
                 uploaded_at=_as_utc(summary.resume.created_at),
                 interview_count=summary.interview_count,
                 has_stored_pdf=bool(summary.resume.storage_path),
+                experience_years=years,
+                suggested_difficulty=suggest_difficulty(years),
             )
         )
     return ResumeListResponse(items=items)
+
+
+def _experience_years(profile: dict) -> float | None:
+    """Years of work on a stored profile; None if an older profile no longer validates."""
+    try:
+        return estimate_experience_years(CandidateProfile.model_validate(profile))
+    except ValidationError:
+        return None
 
 
 @router.delete("/{resume_id}", response_model=ResumeDeletionResponse)

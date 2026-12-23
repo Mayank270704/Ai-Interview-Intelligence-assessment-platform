@@ -5,8 +5,12 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "@/services/api/client";
 import type { CandidateKnowledgeState, GeneratedQuestion, QuestionDifficulty } from "@/services/api/types";
 import { getInterview, submitAnswer } from "@/services/interview";
+import { DEFAULT_MAX_ANSWERS } from "@/services/interview/progress";
 
 export type InterviewStatus = "loading" | "ready" | "submitting" | "error" | "not_found";
+
+/** "finished": that was the last allowed answer; the interview is complete. */
+export type AnswerOutcome = "next" | "finished" | "failed";
 
 interface InterviewSessionState {
   status: InterviewStatus;
@@ -15,6 +19,8 @@ interface InterviewSessionState {
   question: GeneratedQuestion | null;
   turnId: string | null;
   turnNumber: number;
+  /** Most answers the interview takes; answering question maxAnswers finishes it. */
+  maxAnswers: number;
   difficulty: QuestionDifficulty | null;
   knowledgeState: CandidateKnowledgeState | null;
   completed: boolean;
@@ -29,6 +35,7 @@ const initialState: InterviewSessionState = {
   question: null,
   turnId: null,
   turnNumber: 0,
+  maxAnswers: DEFAULT_MAX_ANSWERS,
   difficulty: null,
   knowledgeState: null,
   completed: false,
@@ -53,6 +60,7 @@ export function useInterview(interviewId: string | null) {
         question: interview.current_question,
         turnId: pendingTurn?.id ?? null,
         turnNumber: interview.turns.length,
+        maxAnswers: interview.max_answers ?? DEFAULT_MAX_ANSWERS,
         difficulty: interview.difficulty,
         knowledgeState: interview.knowledge_state,
         completed: interview.status === "completed",
@@ -75,9 +83,9 @@ export function useInterview(interviewId: string | null) {
   }, [load]);
 
   const answer = useCallback(
-    async (answerText: string): Promise<boolean> => {
+    async (answerText: string): Promise<AnswerOutcome> => {
       if (!interviewId || state.status === "submitting") {
-        return false;
+        return "failed";
       }
       if (!state.turnId) {
         // No question is waiting for an answer, so nothing can be submitted.
@@ -90,24 +98,26 @@ export function useInterview(interviewId: string | null) {
           errorMessage: "Interview has no pending turn",
           errorStatus: 409,
         }));
-        return false;
+        return "failed";
       }
       setState((previous) => ({ ...previous, status: "submitting", errorMessage: null, errorStatus: null }));
       try {
         const result = await submitAnswer(interviewId, state.turnId, answerText);
+        const finished = result.interview_completed === true || result.next_question === null;
         setState((previous) => ({
           status: "ready",
           objective: previous.objective,
-          question: result.next_question,
-          turnId: result.next_turn_id,
-          turnNumber: result.answered_turn.turn_number + 1,
+          question: finished ? null : result.next_question,
+          turnId: finished ? null : result.next_turn_id,
+          turnNumber: finished ? result.answered_turn.turn_number : result.answered_turn.turn_number + 1,
+          maxAnswers: result.max_answers ?? previous.maxAnswers,
           difficulty: result.difficulty,
           knowledgeState: result.knowledge_state,
-          completed: previous.completed,
+          completed: finished || previous.completed,
           errorMessage: null,
           errorStatus: null,
         }));
-        return true;
+        return finished ? "finished" : "next";
       } catch (error) {
         setState((previous) => ({
           ...previous,
@@ -115,7 +125,7 @@ export function useInterview(interviewId: string | null) {
           errorMessage: error instanceof Error ? error.message : "Something went wrong.",
           errorStatus: error instanceof ApiError ? error.status : null,
         }));
-        return false;
+        return "failed";
       }
     },
     [interviewId, state.turnId, state.status]

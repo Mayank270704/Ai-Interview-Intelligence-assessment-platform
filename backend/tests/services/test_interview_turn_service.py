@@ -528,3 +528,65 @@ def test_question_generation_failure_propagates_and_keeps_pending_question():
         service.submit_answer("An answer.")
 
     assert service.current_question is asked
+
+
+# --- experience ceiling and the final answer ---------------------------------------
+
+
+def _junior_profile() -> CandidateProfile:
+    from app.schemas.resume import Experience
+
+    profile = _profile()
+    profile.experience = [Experience(company="Acme", position="Analyst", duration_months=12)]
+    return profile
+
+
+def _always_increase(service: InterviewTurnService) -> None:
+    service.brain.reasoning_engine.decide_next_action = MagicMock(
+        return_value=_decision(difficulty_direction="increase")
+    )
+
+
+def test_junior_candidates_never_climb_above_medium_on_their_own():
+    service = _started_service("easy", _junior_profile())
+    _always_increase(service)
+
+    service.submit_answer("First answer.")
+    assert service.difficulty == "medium"
+    service.submit_answer("Second answer.")
+    assert service.difficulty == "medium"
+
+
+def test_junior_candidates_who_chose_hard_keep_hard():
+    service = _started_service("hard", _junior_profile())
+    service.brain.reasoning_engine.decide_next_action = MagicMock(
+        return_value=_decision(difficulty_direction="decrease")
+    )
+    service.submit_answer("First answer.")
+    assert service.difficulty == "medium"
+    _always_increase(service)
+    service.submit_answer("Second answer.")
+    assert service.difficulty == "hard"
+
+
+def test_experienced_or_unknown_candidates_have_no_ceiling():
+    service = _started_service("medium")  # the default profile lists no jobs
+    _always_increase(service)
+    service.submit_answer("First answer.")
+    assert service.difficulty == "hard"
+
+
+def test_the_final_answer_is_recorded_without_a_next_question():
+    service = _started_service()
+
+    result = service.submit_answer("My last answer.", final=True)
+
+    assert result is None
+    assert service.current_question is None
+    assert service.current_turn_id is None
+    assert service.last_decision.action == "CONCLUDE_TOPIC"
+    assert service.last_evaluation is not None
+    service.question_generator.generate_question.assert_not_called()
+    service.brain.reasoning_engine.decide_next_action.assert_not_called()
+    with pytest.raises(ValueError):
+        service.submit_answer("One more.")

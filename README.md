@@ -47,7 +47,7 @@ from the database alone. The service owns no interview reasoning of its own.
 | Evaluation engine | `backend/app/ai/evaluation_engine/` | Deterministic mapping of that analysis into evaluation signals plus an explicit confidence, treating missing evidence as uncertainty rather than as proof of ignorance |
 | Knowledge State | `backend/app/ai/knowledge_intelligence/` | The accumulated per-concept picture of the candidate, and the verification status of each resume claim |
 | Interviewer Brain | `backend/app/ai/interviewer_brain/` | Chooses the next interview action and target concept from the evidence, and tracks conversation state, explored concepts, and pending claims |
-| Question engine | `backend/app/ai/question_engine/` | Turns a decision into one grounded question at the required difficulty; never invents candidate experience |
+| Question engine | `backend/app/ai/question_engine/` | Turns a decision into one grounded question at the required difficulty; never invents candidate experience. `experience.py` estimates years of work from the resume (overlapping jobs once): it suggests the starting level (0–2 years easy, 2–5 medium, over 5 hard), tells the prompt how senior the candidate is, and keeps 0–2 years at medium or below unless the candidate chose hard |
 | Final assessment | `backend/app/ai/assessment/` | Scores are computed **deterministically** from the accumulated evaluation evidence; the LLM only phrases strengths, weaknesses, and the summary, with a deterministic fallback |
 | ATS scoring | `backend/app/ai/ats/` | Fully deterministic resume scoring — readiness mode, or match against a job description. Makes no LLM call at all |
 | World knowledge | `backend/app/ai/world_knowledge/` | Chunking, local hash embeddings, and ranked retrieval. The pipeline accepts retrieved knowledge on every turn; no route currently supplies any |
@@ -153,7 +153,7 @@ requests cannot both take the last unit.
 | `USAGE_LIMITS_ENABLED` | `true` | `false` turns off the daily counters (not the switch above or the answer cap). |
 | `DAILY_INTERVIEWS_PER_USER` | `3` | New interviews per user per UTC day. |
 | `DAILY_UPLOADS_PER_USER` | `5` | Resume uploads per user per UTC day. |
-| `MAX_ANSWERS_PER_INTERVIEW` | `10` | Answers one interview accepts. |
+| `MAX_ANSWERS_PER_INTERVIEW` | `10` | Answers one interview accepts. The last one finishes the interview and creates its assessment; no further question is generated. The page offers to finish after 5. |
 | `DAILY_GEMINI_CALLS` | `400` | Gemini requests per day across all users, every attempt and retry counted. The day ends at midnight Pacific time, when Google resets its quota. At 80% no new upload or interview starts, so interviews in progress can finish. |
 | `GEMINI_CALLS_PER_MINUTE` | `12` | Gemini requests in any 60 seconds, across all users. Bursts go straight through while there is room (one answer makes three calls). A request that finds the last minute full waits up to 20 seconds for room; the browser then retries by itself and shows "Lots of people are interviewing right now". |
 

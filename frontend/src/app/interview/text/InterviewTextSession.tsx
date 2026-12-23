@@ -17,6 +17,13 @@ import { useInterview } from "@/hooks/useInterview";
 import { ApiError } from "@/services/api/client";
 import type { QuestionDifficulty } from "@/services/api/types";
 import { completeInterview } from "@/services/interview";
+import {
+  LAST_QUESTION_TEXT,
+  finishOfferText,
+  isLastQuestion,
+  questionProgressLabel,
+  shouldOfferToFinish,
+} from "@/services/interview/progress";
 import { difficultyLabel } from "@/services/interview/setup";
 import { countWords, isSubmitShortcut, submitErrorAdvice } from "@/services/interview/text-session";
 
@@ -33,6 +40,7 @@ function Session({ interviewId }: { interviewId: string }) {
     objective,
     question,
     turnNumber,
+    maxAnswers,
     difficulty,
     completed,
     submitAnswer,
@@ -112,8 +120,12 @@ function Session({ interviewId }: { interviewId: string }) {
     setReceived(null);
     setAnnouncement("Submitting your answer.");
     try {
-      const succeeded = await submitAnswer(text);
-      if (succeeded) {
+      const outcome = await submitAnswer(text);
+      if (outcome === "finished") {
+        setAnswer("");
+        setAnnouncement("Answer received. That was the last question; opening your results.");
+        router.push(resultsHref(interviewId));
+      } else if (outcome === "next") {
         setAnswer("");
         setReceived(answeredTurn);
         setAnnouncement(`Answer received. Question ${answeredTurn + 1} is ready.`);
@@ -217,6 +229,7 @@ function Session({ interviewId }: { interviewId: string }) {
   /* --- Interview workspace ----------------------------------------------- */
 
   const words = countWords(answer);
+  const lastQuestion = !completed && isLastQuestion(turnNumber, maxAnswers);
   const difficultyChanged = difficultyBefore !== null && difficulty !== null && difficultyBefore !== difficulty;
 
   return (
@@ -230,7 +243,7 @@ function Session({ interviewId }: { interviewId: string }) {
           <h1 className={styles.title}>{objective ?? "Text interview"}</h1>
           <ul className={styles.meta} aria-label="Interview status">
             <li>Text interview</li>
-            {turnNumber > 0 && !completed && <li>Question {turnNumber}</li>}
+            {turnNumber > 0 && !completed && <li>{questionProgressLabel(turnNumber, maxAnswers)}</li>}
             {difficulty && (
               <li>
                 Difficulty: {difficultyLabel(difficulty)}
@@ -289,6 +302,20 @@ function Session({ interviewId }: { interviewId: string }) {
               </p>
             )}
 
+            {!advice && shouldOfferToFinish(turnNumber, maxAnswers) && (
+              <Notice
+                tone="info"
+                title="Ready when you are"
+                actions={
+                  <Button size="sm" variant="secondary" onClick={() => setConfirmOpen(true)} disabled={busy}>
+                    Finish and see results
+                  </Button>
+                }
+              >
+                {finishOfferText(turnNumber, maxAnswers)}
+              </Notice>
+            )}
+
             <form
               className={styles.answer}
               onSubmit={(event) => {
@@ -321,6 +348,8 @@ function Session({ interviewId }: { interviewId: string }) {
                 placeholder="Type your answer here."
                 className={styles.editor}
               />
+
+              {lastQuestion && !advice && <p className={styles.lastQuestion}>{LAST_QUESTION_TEXT}</p>}
 
               {advice && (
                 <Notice
@@ -357,7 +386,15 @@ function Session({ interviewId }: { interviewId: string }) {
                   loading={submitting}
                   disabled={!answer.trim() || busy || advice?.recovery === "reload"}
                 >
-                  {submitting ? "Submitting…" : advice?.recovery === "resubmit" ? "Submit again" : "Submit answer"}
+                  {submitting
+                    ? lastQuestion
+                      ? "Finishing and preparing your report…"
+                      : "Submitting…"
+                    : advice?.recovery === "resubmit"
+                      ? "Submit again"
+                      : lastQuestion
+                        ? "Submit and finish"
+                        : "Submit answer"}
                 </Button>
               </div>
             </form>

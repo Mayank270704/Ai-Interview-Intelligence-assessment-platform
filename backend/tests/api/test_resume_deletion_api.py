@@ -307,3 +307,24 @@ def test_remove_pdf_raises_when_storage_is_not_configured(monkeypatch):
     monkeypatch.setattr(resume_storage, "SUPABASE_URL", None)
     with pytest.raises(resume_storage.StorageDeleteError):
         resume_storage.remove_resume_pdf("c/r.pdf")
+
+
+def test_list_includes_experience_and_a_suggested_difficulty(signed_in, api_session):
+    undated = _resume(api_session, OWNER.id)
+    dated = _resume(api_session, OWNER.id)
+    profile = dict(dated.profile)
+    profile["experience"] = [
+        {"company": "Acme", "position": "Engineer", "start_date": "Jan 2015", "end_date": "Dec 2022"}
+    ]
+    dated.profile = profile
+    broken = _resume(api_session, OWNER.id)
+    broken.profile = {"identity": {"full_name": "Old"}, "experience": "not a list"}
+    api_session.commit()
+
+    items = {item["resume_id"]: item for item in signed_in(OWNER).get("/api/v1/resumes").json()["items"]}
+
+    assert items[dated.id]["experience_years"] == 8.0
+    assert items[dated.id]["suggested_difficulty"] == "hard"
+    assert items[undated.id]["experience_years"] is None
+    assert items[undated.id]["suggested_difficulty"] is None
+    assert items[broken.id]["experience_years"] is None

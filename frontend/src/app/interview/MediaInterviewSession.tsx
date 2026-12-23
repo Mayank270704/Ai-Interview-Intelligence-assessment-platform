@@ -16,6 +16,14 @@ import type {
 } from "@/services/api/types";
 import { completeInterview, getInterview } from "@/services/interview";
 import {
+  DEFAULT_MAX_ANSWERS,
+  LAST_QUESTION_TEXT,
+  finishOfferText,
+  isLastQuestion,
+  questionProgressLabel,
+  shouldOfferToFinish,
+} from "@/services/interview/progress";
+import {
   audioObjectUrl,
   getQuestionAudio,
   submitVideoAnswer,
@@ -49,6 +57,7 @@ export default function MediaInterviewSession({ mode }: { mode: InterviewMode })
   const [question, setQuestion] = useState<GeneratedQuestion | null>(null);
   const [turnId, setTurnId] = useState<string | null>(null);
   const [turnNumber, setTurnNumber] = useState(0);
+  const [maxAnswers, setMaxAnswers] = useState(DEFAULT_MAX_ANSWERS);
   const [difficulty, setDifficulty] = useState<QuestionDifficulty | null>(null);
   const [transcript, setTranscript] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -97,6 +106,7 @@ export default function MediaInterviewSession({ mode }: { mode: InterviewMode })
       setQuestion(interview.current_question);
       setTurnId(pendingTurn?.id ?? null);
       setTurnNumber(interview.turns.length);
+      setMaxAnswers(interview.max_answers ?? DEFAULT_MAX_ANSWERS);
       setDifficulty(interview.difficulty);
       setCompleted(interview.status === "completed");
       setStatus("ready");
@@ -153,13 +163,23 @@ export default function MediaInterviewSession({ mode }: { mode: InterviewMode })
     await recorder.start();
   };
 
-  const applyAnswerResult = (result: VideoAnswerResponse | VoiceAnswerResponse) => {
+  /** Returns true when that was the last allowed answer and the interview is finished. */
+  const applyAnswerResult = (result: VideoAnswerResponse | VoiceAnswerResponse): boolean => {
+    const finished = result.interview_completed === true || result.next_question === null;
     setTranscript(result.transcribed_answer);
-    setQuestion(result.next_question);
-    setTurnId(result.next_turn_id);
-    setTurnNumber(result.answered_turn.turn_number + 1);
+    setQuestion(finished ? null : result.next_question);
+    setTurnId(finished ? null : result.next_turn_id);
+    setTurnNumber(finished ? result.answered_turn.turn_number : result.answered_turn.turn_number + 1);
+    if (result.max_answers) {
+      setMaxAnswers(result.max_answers);
+    }
     setDifficulty(result.difficulty);
+    if (finished) {
+      setCompleted(true);
+      router.push(`/results?interviewId=${result.interview_id}`);
+    }
     setStatus("ready");
+    return finished;
   };
 
   const handleStopRecording = async () => {
@@ -179,8 +199,8 @@ export default function MediaInterviewSession({ mode }: { mode: InterviewMode })
         applyAnswerResult(result);
       } else {
         const result = await submitVoiceAnswer(interviewId, turnId, blob);
-        applyAnswerResult(result);
-        if (result.next_question_audio_base64 && result.next_question_audio_mime_type) {
+        const finished = applyAnswerResult(result);
+        if (!finished && result.next_question_audio_base64 && result.next_question_audio_mime_type) {
           // Held across the hand-off so the avatar keeps thinking rather than
           // flashing idle between the answer landing and the audio starting.
           setPreparingSpeech(true);
@@ -252,10 +272,20 @@ export default function MediaInterviewSession({ mode }: { mode: InterviewMode })
   return (
     <main className="narrow">
       <h1>{copy.title}</h1>
-      {turnNumber > 0 && (
+      {turnNumber > 0 && !completed && (
         <p className="progress-label">
-          Question {turnNumber}
+          {questionProgressLabel(turnNumber, maxAnswers)}
           {difficulty ? ` · Difficulty: ${difficulty}` : ""}
+        </p>
+      )}
+      {question && !completed && !busy && shouldOfferToFinish(turnNumber, maxAnswers) && (
+        <p className="progress-label">
+          {finishOfferText(turnNumber, maxAnswers)} Use End Interview to finish now.
+        </p>
+      )}
+      {question && !completed && isLastQuestion(turnNumber, maxAnswers) && (
+        <p className="progress-label">
+          <strong>{LAST_QUESTION_TEXT}</strong>
         </p>
       )}
 
@@ -311,7 +341,9 @@ export default function MediaInterviewSession({ mode }: { mode: InterviewMode })
       {submitting && (
         <p className="progress-label">
           <span className="spinner" aria-hidden="true" />
-          Transcribing and analysing your answer…
+          {isLastQuestion(turnNumber, maxAnswers)
+            ? "Transcribing your answer and preparing your report…"
+            : "Transcribing and analysing your answer…"}
         </p>
       )}
 

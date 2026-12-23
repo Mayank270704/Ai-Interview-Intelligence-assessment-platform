@@ -87,6 +87,13 @@
 }
 .received svg { color: var(--verified); flex-shrink: 0; }
 
+.lastQuestion {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
 /* --- The candidate's answer --------------------------------------------- */
 
 .answer {

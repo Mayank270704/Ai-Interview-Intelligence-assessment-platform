@@ -8,6 +8,7 @@ from app.ai.answer_intelligence.answer_analyzer import AnswerAnalyzer
 from app.ai.evaluation_engine.evaluator import AnswerEvaluator
 from app.ai.interviewer_brain.orchestrator import InterviewerBrainOrchestrator
 from app.ai.knowledge_intelligence.knowledge_state import KnowledgeStateTracker
+from app.ai.question_engine.experience import difficulty_ceiling, estimate_experience_years
 from app.ai.question_engine.generator import QuestionGenerator
 from app.core.exceptions import InterviewPipelineError
 from app.db.models import InterviewTurn
@@ -53,6 +54,10 @@ class InterviewTurnService:
         self.interview_objective = interview_objective.strip()
         self.candidate_profile = candidate_profile
         self.difficulty: QuestionDifficulty = difficulty
+        # The level the candidate picked at the start; with their experience it sets
+        # how hard the interview may get on its own (see _select_difficulty).
+        self.chosen_difficulty: QuestionDifficulty = difficulty
+        self.experience_years: float | None = estimate_experience_years(candidate_profile)
         self.session = session
 
         self.brain = InterviewerBrainOrchestrator(interview_id)
@@ -122,8 +127,15 @@ class InterviewTurnService:
         self,
         answer: str,
         retrieved_knowledge: list[RetrievedKnowledge] | None = None,
-    ) -> GeneratedQuestion:
-        """Run a full interview turn on the candidate's answer and return the next question."""
+        *,
+        final: bool = False,
+    ) -> GeneratedQuestion | None:
+        """Run a full interview turn on the candidate's answer and return the next question.
+
+        With final=True the answer is analysed, evaluated and recorded exactly as any
+        other, but no next decision is reasoned out and no next question is generated:
+        None is returned and the interview has no pending turn afterwards.
+        """
         if self.current_question is None:
             raise ValueError(
                 f"Interview {self.interview_id} has no pending question to answer."
@@ -161,28 +173,13 @@ class InterviewTurnService:
 
             self._sync_pending_claims()
 
-            decision = self.brain.decide_next_action(
-                candidate_profile=self.candidate_profile,
-                question=asked_question.question,
-                candidate_answer=answer,
-                answer_analysis=analysis,
-                answer_evaluation=evaluation,
-                knowledge_state=self.knowledge_state,
-                current_topic=asked_question.target_concept,
-            )
-
-            self.difficulty = self._select_difficulty(decision.difficulty_direction)
-
-            question = self.question_generator.generate_question(
-                decision=decision,
-                difficulty=self.difficulty,
-                candidate_profile=self.candidate_profile,
-                answer_evaluation=evaluation,
-                knowledge_state=self.knowledge_state,
-                recent_turns=self.brain.conversation_state.get_recent_turns(3),
-                explored_concepts=list(self.brain.conversation_state.explored_concepts),
-                retrieved_knowledge=retrieved_knowledge,
-            )
+            if final:
+                decision = self._final_decision(asked_question)
+                question = None
+            else:
+                decision, question = self._decide_and_ask(
+                    asked_question, answer, analysis, evaluation, retrieved_knowledge
+                )
         except ValueError as exc:
             raise InterviewPipelineError(str(exc)) from exc
 
@@ -192,8 +189,44 @@ class InterviewTurnService:
         self.last_evaluation = evaluation
         self.last_decision = decision
         self.current_question = question
+        if question is None:
+            self._current_turn = None
+            return None
         self._persist_question(question)
         return question
+
+    def _decide_and_ask(
+        self,
+        asked_question: GeneratedQuestion,
+        answer: str,
+        analysis: AnswerAnalysis,
+        evaluation: AnswerEvaluation,
+        retrieved_knowledge: list[RetrievedKnowledge] | None,
+    ) -> tuple[InterviewDecision, GeneratedQuestion]:
+        """Let the Interviewer Brain choose the next action and phrase the next question."""
+        decision = self.brain.decide_next_action(
+            candidate_profile=self.candidate_profile,
+            question=asked_question.question,
+            candidate_answer=answer,
+            answer_analysis=analysis,
+            answer_evaluation=evaluation,
+            knowledge_state=self.knowledge_state,
+            current_topic=asked_question.target_concept,
+        )
+
+        self.difficulty = self._select_difficulty(decision.difficulty_direction)
+
+        question = self.question_generator.generate_question(
+            decision=decision,
+            difficulty=self.difficulty,
+            candidate_profile=self.candidate_profile,
+            answer_evaluation=evaluation,
+            knowledge_state=self.knowledge_state,
+            recent_turns=self.brain.conversation_state.get_recent_turns(3),
+            explored_concepts=list(self.brain.conversation_state.explored_concepts),
+            retrieved_knowledge=retrieved_knowledge,
+        )
+        return decision, question
 
     @classmethod
     def load(
@@ -220,9 +253,12 @@ class InterviewTurnService:
         )
 
         pending_claim_ids: list[str] | None = None
-        for turn in interview_repository.get_turns(session, interview_id):
+        for index, turn in enumerate(interview_repository.get_turns(session, interview_id)):
             question = GeneratedQuestion.model_validate(turn.question)
             service.difficulty = question.difficulty
+            if index == 0:
+                # The opening question is asked at the level the candidate chose.
+                service.chosen_difficulty = question.difficulty
 
             if turn.answer is None:
                 service.current_question = question
@@ -317,11 +353,35 @@ class InterviewTurnService:
                     claim.identity, claim.claim_text
                 )
 
+    def _final_decision(self, asked_question: GeneratedQuestion) -> InterviewDecision:
+        """The recorded decision for the last allowed answer: the interview ends here."""
+        return InterviewDecision(
+            action="CONCLUDE_TOPIC",
+            target_concept=asked_question.target_concept,
+            reasoning=(
+                "Final turn: the interview reached its answer limit, so it ends after this "
+                "answer and no further question is asked."
+            ),
+            reasoning_evidence=[],
+            difficulty_direction="maintain",
+            should_probe_further=False,
+            confidence="high",
+        )
+
     def _select_difficulty(self, direction: DifficultyDirection) -> QuestionDifficulty:
-        """Apply the decided difficulty direction to the current difficulty level."""
+        """Apply the decided difficulty direction to the current difficulty level.
+
+        The interview never climbs above the ceiling set by the candidate's experience
+        and chosen level: 0-2 years stays at medium or below unless they chose hard.
+        """
         index = DIFFICULTY_LEVELS.index(self.difficulty)
         if direction == "increase":
             index = min(index + 1, len(DIFFICULTY_LEVELS) - 1)
         elif direction == "decrease":
             index = max(index - 1, 0)
+        ceiling = DIFFICULTY_LEVELS.index(
+            difficulty_ceiling(self.experience_years, self.chosen_difficulty)
+        )
+        if direction == "increase":
+            index = min(index, max(ceiling, DIFFICULTY_LEVELS.index(self.difficulty)))
         return DIFFICULTY_LEVELS[index]

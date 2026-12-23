@@ -236,15 +236,70 @@ def test_a_refused_answer_leaves_the_turn_waiting_for_a_retry(client, mocked_ai,
     assert turn.answer is None
 
 
-def test_answers_stop_at_the_per_interview_maximum(client, mocked_ai, monkeypatch):
-    monkeypatch.setattr(config, "MAX_ANSWERS_PER_INTERVIEW", 1)
+def test_the_last_allowed_answer_finishes_the_interview_without_another_question(
+    client, mocked_ai, monkeypatch, api_session
+):
+    monkeypatch.setattr(config, "MAX_ANSWERS_PER_INTERVIEW", 2)
     started = _start(client).json()
+    assert started["max_answers"] == 2
     first = _answer(client, started["interview_id"], started["turn_id"])
     assert first.status_code == 200
+    assert first.json()["interview_completed"] is False
+    assert first.json()["next_question"] is not None
+    questions_before = mocked_ai.call_count
 
-    second = _answer(client, started["interview_id"], first.json()["next_turn_id"])
-    assert second.status_code == 409
-    assert "limit of 1 answers" in second.json()["detail"]
+    last = _answer(client, started["interview_id"], first.json()["next_turn_id"])
+
+    assert last.status_code == 200
+    body = last.json()
+    assert body["interview_completed"] is True
+    assert body["status"] == "completed"
+    assert body["next_turn_id"] is None
+    assert body["next_question"] is None
+    assert body["answered_turn"]["turn_number"] == 2
+    assert body["interviewer_decision"]["action"] == "CONCLUDE_TOPIC"
+    assert mocked_ai.call_count == questions_before  # no third question was generated
+    turns = api_session.query(InterviewTurn).filter_by(interview_id=started["interview_id"]).all()
+    assert len(turns) == 2 and all(turn.answer for turn in turns)
+    # The assessment was created as part of finishing.
+    assert client.get(f"/api/v1/interviews/{started['interview_id']}/assessment").status_code == 200
+    state = client.get(f"/api/v1/interviews/{started['interview_id']}").json()
+    assert state["status"] == "completed" and state["current_question"] is None
+    assert state["max_answers"] == 2
+
+
+def test_the_last_answer_uses_only_the_analysis_call(client, mocked_ai, monkeypatch):
+    monkeypatch.setattr(config, "MAX_ANSWERS_PER_INTERVIEW", 1)
+    started = _start(client).json()
+    before = usage._read(usage.SCOPE_GEMINI_CALLS, usage.SITE_WIDE, usage.gemini_day())
+
+    assert _answer(client, started["interview_id"], started["turn_id"]).json()["interview_completed"]
+
+    # Analysis only: no decision and no next question (the summary falls back to
+    # its template in this test because the model client is mocked out).
+    assert usage._read(usage.SCOPE_GEMINI_CALLS, usage.SITE_WIDE, usage.gemini_day()) - before == 1
+
+
+def test_a_finished_interview_refuses_further_answers(client, mocked_ai, monkeypatch):
+    monkeypatch.setattr(config, "MAX_ANSWERS_PER_INTERVIEW", 1)
+    started = _start(client).json()
+    assert _answer(client, started["interview_id"], started["turn_id"]).status_code == 200
+
+    again = _answer(client, started["interview_id"], started["turn_id"])
+    assert again.status_code == 409
+    assert "already been completed" in again.json()["detail"]
+
+
+def test_an_interview_already_past_the_limit_is_refused(client, mocked_ai, monkeypatch):
+    """Interviews started under a higher limit can't keep going past a lowered one."""
+    started = _start(client).json()
+    first = _answer(client, started["interview_id"], started["turn_id"]).json()
+    second = _answer(client, started["interview_id"], first["next_turn_id"]).json()
+    monkeypatch.setattr(config, "MAX_ANSWERS_PER_INTERVIEW", 2)
+
+    refused = _answer(client, started["interview_id"], second["next_turn_id"])
+    assert refused.status_code == 409
+    assert "limit of 2 answers" in refused.json()["detail"]
 
 
 def test_paused_ai_refuses_starts_but_reading_still_works(client, mocked_ai, monkeypatch):

@@ -3,7 +3,10 @@
  * starting. Descriptions are written from the backend's actual behaviour:
  *
  * - Difficulty is the starting level. After each answer the interview can move
- *   one level up or down (backend turn_service._select_difficulty); harder means
+ *   one level up or down (backend turn_service._select_difficulty), except that
+ *   with 0-2 years of work on the resume it never climbs above Medium unless the
+ *   candidate chose Hard (question_engine/experience.py). The form suggests a
+ *   starting level from those years (GET /resumes suggested_difficulty); harder means
  *   more complex applications, trade-offs and architecture, easier means more
  *   fundamental (question_engine/generator.py).
  * - Voice: questions can be read aloud (speech synthesis) and spoken answers are
@@ -61,6 +64,34 @@ export const FORMATS: readonly {
 
 export function difficultyLabel(value: QuestionDifficulty): string {
   return DIFFICULTIES.find((option) => option.value === value)?.label ?? value;
+}
+
+function yearsText(years: number): string {
+  const rounded = Math.round(years * 10) / 10;
+  return `about ${rounded} ${rounded === 1 ? "year" : "years"} of work`;
+}
+
+/** Why the form preselected a difficulty; null when the resume gave no usable dates. */
+export function difficultySuggestionNote(
+  years: number | null | undefined,
+  suggested: QuestionDifficulty | null | undefined,
+): string | null {
+  if (years === null || years === undefined || !suggested) {
+    return null;
+  }
+  const band = years <= 2 ? "0–2 years" : years <= 5 ? "2–5 years" : "over 5 years";
+  return `Suggested ${difficultyLabel(suggested)}: your resume lists ${yearsText(years)} (${band}).`;
+}
+
+/** The junior ceiling, said up front so a capped level never comes as a surprise. */
+export function difficultyCeilingNote(
+  years: number | null | undefined,
+  chosen: QuestionDifficulty,
+): string | null {
+  if (years === null || years === undefined || years > 2 || chosen === "hard") {
+    return null;
+  }
+  return "With 0–2 years of experience, the interview stays at Medium or below. To go higher, choose Hard.";
 }
 
 export function formatLabel(value: InterviewFormat): string {

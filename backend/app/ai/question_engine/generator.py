@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.ai.llm.client import LLMClient
+from app.ai.question_engine.experience import estimate_experience_years, experience_level_note
 from app.core.exceptions import UsageRefusal
 from app.schemas.evaluation import AnswerEvaluation
 from app.schemas.interview_decision import InterviewDecision
@@ -38,6 +39,10 @@ class QuestionGenerator:
             return "No candidate profile available."
 
         parts: list[str] = []
+
+        level = experience_level_note(estimate_experience_years(candidate_profile))
+        if level:
+            parts.append(f"{level} Pitch the question at this level.")
 
         if candidate_profile.professional_summary:
             parts.append(

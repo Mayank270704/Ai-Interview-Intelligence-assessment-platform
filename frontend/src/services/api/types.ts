@@ -85,6 +85,8 @@ export interface InterviewQuestionResponse {
   difficulty: QuestionDifficulty;
   turn_id: string;
   question: GeneratedQuestion;
+  /** Most answers the interview takes; the last one finishes it. */
+  max_answers?: number;
 }
 
 export interface AnsweredTurn {
@@ -97,10 +99,14 @@ export interface AnsweredTurn {
 export interface InterviewAnswerResponse {
   interview_id: string;
   answered_turn: AnsweredTurn;
-  next_turn_id: string;
-  next_question: GeneratedQuestion;
+  /** null when this was the last allowed answer and the interview is finished. */
+  next_turn_id: string | null;
+  next_question: GeneratedQuestion | null;
   difficulty: QuestionDifficulty;
   knowledge_state: CandidateKnowledgeState;
+  max_answers?: number;
+  /** true: the last allowed answer finished the interview; its assessment was attempted. */
+  interview_completed?: boolean;
 }
 
 export interface InterviewTurn {
@@ -153,6 +159,7 @@ export interface InterviewStateResponse {
   current_question: GeneratedQuestion | null;
   knowledge_state: CandidateKnowledgeState;
   turns: InterviewTurn[];
+  max_answers?: number;
 }
 
 /* Authentication */
@@ -263,6 +270,9 @@ export interface ResumeListItem {
   uploaded_at: string;
   interview_count: number;
   has_stored_pdf: boolean;
+  /** Years of work on the resume, overlapping jobs once; null when it gives no usable dates. */
+  experience_years?: number | null;
+  suggested_difficulty?: QuestionDifficulty | null;
 }
 
 export interface ResumeListResponse {

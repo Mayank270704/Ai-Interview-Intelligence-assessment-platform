@@ -54,6 +54,10 @@ class ResumeListItem(BaseModel):
     uploaded_at: datetime
     interview_count: int
     has_stored_pdf: bool
+    # Years of work listed on the resume, overlapping jobs counted once; None when
+    # the resume gives no usable dates. Only used to suggest a starting difficulty.
+    experience_years: float | None = None
+    suggested_difficulty: QuestionDifficulty | None = None
 
 
 class ResumeListResponse(BaseModel):
@@ -89,6 +93,7 @@ class InterviewQuestionResponse(BaseModel):
     status: InterviewStatus
     turn_id: str
     question: GeneratedQuestion
+    max_answers: int
 
 
 class InterviewAnswerRequest(BaseModel):
@@ -115,11 +120,15 @@ class InterviewAnswerResponse(BaseModel):
     answer_analysis: AnswerAnalysis
     evaluation: AnswerEvaluation
     interviewer_decision: InterviewDecision
-    next_turn_id: str
-    next_question: GeneratedQuestion
+    # Both None when this was the last allowed answer: the interview is then
+    # completed and its assessment has been attempted (see assessment_ready).
+    next_turn_id: str | None = None
+    next_question: GeneratedQuestion | None = None
     difficulty: QuestionDifficulty
     status: InterviewStatus
     knowledge_state: CandidateKnowledgeState
+    max_answers: int
+    interview_completed: bool = False
 
 
 class InterviewTurnResponse(BaseModel):
@@ -151,6 +160,7 @@ class InterviewStateResponse(BaseModel):
     current_question: GeneratedQuestion | None = None
     knowledge_state: CandidateKnowledgeState
     turns: list[InterviewTurnResponse]
+    max_answers: int
 
 
 class InterviewAssessmentSummary(BaseModel):

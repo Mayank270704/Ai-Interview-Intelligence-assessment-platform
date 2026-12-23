@@ -125,11 +125,13 @@ def _execute_answer_turn(
     interview: Interview,
     request_turn_id: str,
     answer: str,
-) -> tuple[InterviewTurnService, GeneratedQuestion]:
+) -> tuple[InterviewTurnService, GeneratedQuestion | None]:
     """Validate turn state and run one answer submission through the shared pipeline.
 
     Used by both the text and voice answer routes so the two transports stay
     behaviorally identical -- only how the answer text is obtained differs.
+    The question is None when this was the interview's last allowed answer; the
+    interview is then completed here and its assessment attempted.
     """
     if interview.status == INTERVIEW_STATUS_COMPLETED:
         raise HTTPException(
@@ -154,7 +156,8 @@ def _execute_answer_turn(
         if requested_turn.answer is not None:
             raise HTTPException(status_code=409, detail="Interview turn already answered")
         raise HTTPException(status_code=409, detail="Interview turn is not current")
-    if (service.current_turn_number or 0) > config.MAX_ANSWERS_PER_INTERVIEW:
+    turn_number = service.current_turn_number or 0
+    if turn_number > config.MAX_ANSWERS_PER_INTERVIEW:
         raise HTTPException(
             status_code=409,
             detail=(
@@ -162,9 +165,11 @@ def _execute_answer_turn(
                 "answers. Finish it to see your report."
             ),
         )
+    # The last allowed answer ends the interview: no further question is generated.
+    final = turn_number == config.MAX_ANSWERS_PER_INTERVIEW
 
     try:
-        question = service.submit_answer(answer)
+        question = service.submit_answer(answer, final=final)
     except InterviewPipelineError as exc:
         logger.warning("Interview turn failed for interview %s: %s", interview.id, exc)
         raise HTTPException(
@@ -178,9 +183,16 @@ def _execute_answer_turn(
         or service.last_answer_analysis is None
         or service.last_evaluation is None
         or service.last_decision is None
-        or service.current_turn_id is None
+        or (question is not None and service.current_turn_id is None)
     ):
         raise HTTPException(status_code=500, detail="Interview turn was not persisted")
+
+    if question is None:
+        interview_repository.mark_completed(session, interview.id)
+        # As in /complete: the completion and the last answer are saved before the
+        # assessment's model calls, so they stand even if the assessment fails.
+        session.commit()
+        _assess_completed_interview(session, interview.id, interview.objective)
 
     return service, question
 
@@ -332,6 +344,7 @@ def _open_interview(
         status=INTERVIEW_STATUS_IN_PROGRESS,
         turn_id=turn_id,
         question=question,
+        max_answers=config.MAX_ANSWERS_PER_INTERVIEW,
     )
 
 
@@ -365,6 +378,8 @@ def submit_answer(
         difficulty=service.difficulty,
         status=interview.status,
         knowledge_state=service.knowledge_state,
+        max_answers=config.MAX_ANSWERS_PER_INTERVIEW,
+        interview_completed=question is None,
     )
 
 
@@ -473,8 +488,9 @@ def submit_voice_answer(
     next_audio_base64: str | None = None
     next_audio_mime: str | None = None
     try:
-        next_audio_bytes, next_audio_mime = voice_client.synthesize(question.question)
-        next_audio_base64 = base64.b64encode(next_audio_bytes).decode("ascii")
+        if question is not None:
+            next_audio_bytes, next_audio_mime = voice_client.synthesize(question.question)
+            next_audio_base64 = base64.b64encode(next_audio_bytes).decode("ascii")
     except VoiceConfigurationError as exc:
         logger.error(
             "Speech synthesis is not configured; interview %s continues text-only: %s",
@@ -500,6 +516,8 @@ def submit_voice_answer(
         difficulty=service.difficulty,
         status=interview.status,
         knowledge_state=service.knowledge_state,
+        max_answers=config.MAX_ANSWERS_PER_INTERVIEW,
+        interview_completed=question is None,
         transcribed_answer=transcribed_answer,
         next_question_audio_base64=next_audio_base64,
         next_question_audio_mime_type=next_audio_mime,
@@ -565,6 +583,8 @@ def submit_video_answer(
         difficulty=service.difficulty,
         status=interview.status,
         knowledge_state=service.knowledge_state,
+        max_answers=config.MAX_ANSWERS_PER_INTERVIEW,
+        interview_completed=question is None,
         transcribed_answer=transcribed_answer,
     )
 
@@ -601,6 +621,7 @@ def complete_interview(
         current_question=service.current_question,
         knowledge_state=service.knowledge_state,
         turns=[InterviewTurnResponse.model_validate(turn) for turn in turns],
+        max_answers=config.MAX_ANSWERS_PER_INTERVIEW,
     )
     _assess_completed_interview(session, interview_id, interview.objective)
     return response
@@ -696,4 +717,5 @@ def get_interview(
         current_question=service.current_question,
         knowledge_state=service.knowledge_state,
         turns=[InterviewTurnResponse.model_validate(turn) for turn in turns],
+        max_answers=config.MAX_ANSWERS_PER_INTERVIEW,
     )
