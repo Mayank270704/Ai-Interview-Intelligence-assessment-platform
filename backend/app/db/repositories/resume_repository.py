@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.db.base import new_id
-from app.db.models import Resume, ResumeClaim
+from app.db.models import (
+    Candidate,
+    Interview,
+    InterviewAssessment,
+    InterviewTurn,
+    Resume,
+    ResumeClaim,
+)
 from app.schemas.resume import CandidateProfile
 
 
@@ -63,3 +74,75 @@ def load_candidate_profile(session: Session, resume_id: str) -> CandidateProfile
     if resume is None:
         return None
     return CandidateProfile.model_validate(resume.profile)
+
+
+@dataclass
+class ResumeSummary:
+    resume: Resume
+    interview_count: int
+
+
+def list_resumes_for_owner(session: Session, owner_user_id: str) -> list[ResumeSummary]:
+    """The owner's resumes, newest first, each with how many interviews used it."""
+    interview_counts = (
+        select(Interview.resume_id, func.count(Interview.id).label("interviews"))
+        .where(Interview.resume_id.is_not(None))
+        .group_by(Interview.resume_id)
+        .subquery()
+    )
+    rows = session.execute(
+        select(Resume, func.coalesce(interview_counts.c.interviews, 0))
+        .join(Candidate, Candidate.id == Resume.candidate_id)
+        .outerjoin(interview_counts, interview_counts.c.resume_id == Resume.id)
+        .where(Candidate.owner_user_id == owner_user_id)
+        .order_by(Resume.created_at.desc(), Resume.id)
+    ).all()
+    return [ResumeSummary(resume=resume, interview_count=int(count)) for resume, count in rows]
+
+
+def count_resume_interviews(session: Session, resume_id: str) -> int:
+    return int(
+        session.execute(select(func.count(Interview.id)).where(Interview.resume_id == resume_id)).scalar()
+        or 0
+    )
+
+
+@dataclass
+class ResumeDeletion:
+    interviews_deleted: int
+    candidate_deleted: bool
+
+
+def delete_resume_with_interviews(session: Session, resume: Resume) -> ResumeDeletion:
+    """Delete a resume, its claims, the interviews that used it, and its candidate.
+
+    Interviews reference their resume with ON DELETE SET NULL, so they are deleted
+    explicitly rather than left behind without it. Every dependent row is deleted
+    by statement, child tables first, so the result does not depend on the
+    database enforcing its cascades. The candidate row (name and email) goes too
+    when no other resume or interview still uses it.
+    """
+    candidate_id = resume.candidate_id
+    interview_ids = list(
+        session.execute(select(Interview.id).where(Interview.resume_id == resume.id)).scalars()
+    )
+    if interview_ids:
+        session.execute(
+            delete(InterviewAssessment).where(InterviewAssessment.interview_id.in_(interview_ids))
+        )
+        session.execute(delete(InterviewTurn).where(InterviewTurn.interview_id.in_(interview_ids)))
+        session.execute(delete(Interview).where(Interview.id.in_(interview_ids)))
+    session.execute(delete(ResumeClaim).where(ResumeClaim.resume_id == resume.id))
+    session.execute(delete(Resume).where(Resume.id == resume.id))
+
+    still_used = session.execute(
+        select(
+            select(Resume.id).where(Resume.candidate_id == candidate_id).exists()
+            | select(Interview.id).where(Interview.candidate_id == candidate_id).exists()
+        )
+    ).scalar()
+    if not still_used:
+        session.execute(delete(Candidate).where(Candidate.id == candidate_id))
+    session.flush()
+    session.expire_all()
+    return ResumeDeletion(interviews_deleted=len(interview_ids), candidate_deleted=not still_used)

@@ -1,5 +1,18 @@
 import { apiRequest } from "@/services/api/client";
-import type { ATSScoreResponse, ResumeUploadResponse } from "@/services/api/types";
+import type {
+  ATSScoreResponse,
+  ResumeDeletionResponse,
+  ResumeListResponse,
+  ResumeUploadResponse,
+} from "@/services/api/types";
+
+export function listResumes(): Promise<ResumeListResponse> {
+  return apiRequest<ResumeListResponse>("/resumes");
+}
+
+export function deleteResume(resumeId: string): Promise<ResumeDeletionResponse> {
+  return apiRequest<ResumeDeletionResponse>(`/resumes/${encodeURIComponent(resumeId)}`, { method: "DELETE" });
+}
 
 export async function uploadResume(file: File): Promise<ResumeUploadResponse> {
   const formData = new FormData();

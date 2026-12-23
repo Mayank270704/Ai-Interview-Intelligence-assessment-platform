@@ -251,3 +251,26 @@ export interface UsageStatus {
   user_reset_at: string;
   ai_reset_at: string;
 }
+
+/** GET /resumes: one of the signed-in user's resumes. */
+export interface ResumeListItem {
+  resume_id: string;
+  candidate_id: string;
+  full_name: string | null;
+  headline: string | null;
+  uploaded_at: string;
+  interview_count: number;
+  has_stored_pdf: boolean;
+}
+
+export interface ResumeListResponse {
+  items: ResumeListItem[];
+}
+
+/** DELETE /resumes/{id}: what was removed. */
+export interface ResumeDeletionResponse {
+  resume_id: string;
+  pdf_deleted: boolean;
+  interviews_deleted: number;
+  candidate_deleted: boolean;
+}

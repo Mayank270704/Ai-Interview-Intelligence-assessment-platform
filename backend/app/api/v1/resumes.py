@@ -1,6 +1,7 @@
 """Resume API routes."""
 
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
@@ -19,6 +20,9 @@ from app.schemas.ats import ATSScoreRequest, ATSScoreResponse
 from app.schemas.interview import (
     ResumeCreateRequest,
     ResumeCreateResponse,
+    ResumeDeletionResponse,
+    ResumeListItem,
+    ResumeListResponse,
     ResumeUploadResponse,
 )
 from app.services import usage
@@ -29,6 +33,97 @@ router = APIRouter(prefix="/resumes", tags=["resumes"])
 
 MAX_RESUME_UPLOAD_BYTES = 10 * 1024 * 1024
 PDF_MAGIC_BYTES = b"%PDF-"
+
+
+RESUME_NOT_FOUND = "Resume not found"
+
+
+def _as_utc(value: datetime) -> datetime:
+    # SQLite returns naive timestamps; every stored timestamp is UTC.
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _headline(profile: dict) -> str | None:
+    experience = profile.get("experience") or []
+    if not experience or not isinstance(experience[0], dict):
+        return None
+    position = (experience[0].get("position") or "").strip()
+    company = (experience[0].get("company") or "").strip()
+    if position and company:
+        return f"{position} at {company}"
+    return position or company or None
+
+
+@router.get("", response_model=ResumeListResponse)
+def list_resumes(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> ResumeListResponse:
+    """The signed-in user's resumes, newest first, with how many interviews used each."""
+    if not current_user.id:
+        raise HTTPException(status_code=401, detail="Invalid or expired credentials")
+    items = []
+    for summary in resume_repository.list_resumes_for_owner(session, current_user.id):
+        profile = summary.resume.profile or {}
+        identity = profile.get("identity") or {}
+        items.append(
+            ResumeListItem(
+                resume_id=summary.resume.id,
+                candidate_id=summary.resume.candidate_id,
+                full_name=identity.get("full_name"),
+                headline=_headline(profile),
+                uploaded_at=_as_utc(summary.resume.created_at),
+                interview_count=summary.interview_count,
+                has_stored_pdf=bool(summary.resume.storage_path),
+            )
+        )
+    return ResumeListResponse(items=items)
+
+
+@router.delete("/{resume_id}", response_model=ResumeDeletionResponse)
+def delete_resume(
+    resume_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> ResumeDeletionResponse:
+    """Delete a resume, its stored PDF, its claims and every interview that used it.
+
+    Owner only: another user's resume answers 404, exactly like one that does not
+    exist. The PDF is deleted first; if Storage cannot confirm that, nothing is
+    deleted, so the request can simply be repeated. A PDF that is already gone
+    counts as deleted. The candidate record (name and email) is deleted too when
+    nothing else uses it. Usage counts are not handed back.
+    """
+    resume = resume_repository.get_resume(session, resume_id)
+    owner = resume.candidate.owner_user_id if resume is not None else None
+    if resume is None or not owner or not current_user.id or owner != current_user.id:
+        raise HTTPException(status_code=404, detail=RESUME_NOT_FOUND)
+
+    pdf_deleted = False
+    if resume.storage_path:
+        try:
+            resume_storage.remove_resume_pdf(resume.storage_path)
+        except resume_storage.StorageDeleteError as exc:
+            logger.warning("Resume %s not deleted: its stored PDF could not be removed (%s)", resume_id, exc)
+            raise HTTPException(
+                status_code=503,
+                detail="Your resume file couldn't be deleted right now, so nothing was deleted. Please try again in a moment.",
+            ) from exc
+        pdf_deleted = True
+
+    deletion = resume_repository.delete_resume_with_interviews(session, resume)
+    logger.info(
+        "Deleted resume %s with %d interview(s)%s",
+        resume_id,
+        deletion.interviews_deleted,
+        " and its candidate record" if deletion.candidate_deleted else "",
+    )
+    return ResumeDeletionResponse(
+        resume_id=resume_id,
+        pdf_deleted=pdf_deleted,
+        interviews_deleted=deletion.interviews_deleted,
+        candidate_deleted=deletion.candidate_deleted,
+    )
 
 
 @router.post("", response_model=ResumeCreateResponse)

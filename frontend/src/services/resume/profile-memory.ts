@@ -41,6 +41,11 @@ export function recallProfile(ownerId: string | null | undefined, resumeId: stri
   return entry && entry.ownerId === ownerId ? entry : null;
 }
 
+/** Drop a deleted resume's profile, so it is never shown again in this visit. */
+export function forgetProfile(resumeId: string): void {
+  memory.delete(resumeId);
+}
+
 /** For tests. */
 export function forgetAllProfiles(): void {
   memory.clear();

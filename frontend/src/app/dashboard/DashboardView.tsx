@@ -14,6 +14,7 @@ import { DashboardStats } from "./components/DashboardStats";
 import { LatestAssessment } from "./components/LatestAssessment";
 import { RecentInterviews } from "./components/RecentInterviews";
 import { ResumeActions } from "./components/ResumeActions";
+import { YourResumes } from "./components/YourResumes";
 import styles from "./dashboard.module.css";
 
 type LoadState =
@@ -153,6 +154,9 @@ function Dashboard() {
             <RecentInterviews recent={state.model.recent} />
           </>
         ))}
+
+      {/* Loads on its own, so resumes can be managed even if the history failed. */}
+      <YourResumes onDeleted={() => void load()} />
     </main>
   );
 }

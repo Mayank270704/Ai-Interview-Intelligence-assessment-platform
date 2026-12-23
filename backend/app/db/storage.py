@@ -21,6 +21,10 @@ class StorageUploadError(Exception):
     """Raised when a resume PDF cannot be stored in Supabase Storage."""
 
 
+class StorageDeleteError(Exception):
+    """Raised when a stored resume PDF could not be confirmed deleted."""
+
+
 class StorageNotConfiguredError(StorageUploadError):
     """Raised when this deployment has no Supabase Storage credentials at all.
 
@@ -135,3 +139,48 @@ def delete_resume_pdf(path: str) -> bool:
         )
         return False
     return True
+
+
+def _object_is_missing(response: httpx.Response) -> bool:
+    """Whether Storage reports that the object (or its bucket) does not exist.
+
+    Supabase answers a missing object with 404, or with 400 carrying a body whose
+    statusCode is "404" (error "not_found"); either way there is nothing to delete.
+    """
+    if response.status_code == 404:
+        return True
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    if not isinstance(body, dict):
+        return False
+    return str(body.get("statusCode")) == "404" or body.get("error") in {"not_found", "Not found"}
+
+
+def remove_resume_pdf(path: str) -> None:
+    """Delete a stored resume PDF, for a user deleting their data.
+
+    Unlike delete_resume_pdf this raises when the deletion cannot be confirmed,
+    so the caller can keep the database rows (and so the way to retry) rather than
+    lose the only record of an object still in the bucket. An object that is
+    already gone counts as deleted.
+    """
+    if not is_configured():
+        raise StorageDeleteError(
+            "Supabase Storage is not configured: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY."
+        )
+
+    url = f"{SUPABASE_URL}/storage/v1/object/{SUPABASE_RESUME_BUCKET}/{path}"
+    headers = {
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+    }
+    try:
+        response = httpx.delete(url, headers=headers, timeout=15)
+    except httpx.HTTPError as exc:
+        raise StorageDeleteError(f"Failed to reach Supabase Storage: {exc}") from exc
+
+    if response.status_code < 400 or _object_is_missing(response):
+        return
+    raise StorageDeleteError(f"Supabase Storage delete failed with status {response.status_code}")

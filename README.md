@@ -156,6 +156,37 @@ or one Gemini refuses on content grounds, stays counted. Deleting data never han
 counts back. Daily counter rows are deleted after 7 days, per-second rows after a
 minute.
 
+### Deleting a resume and its data
+
+`GET /api/v1/resumes` lists the signed-in user's resumes, and the dashboard's "Your
+resumes" section deletes one through `DELETE /api/v1/resumes/{id}` after a
+confirmation that says how many interviews go with it. Only the owner can delete; any
+other resume id answers 404, like one that does not exist.
+
+The stored PDF is deleted first. If Storage cannot confirm that (a PDF that is already
+gone counts as deleted), nothing else is deleted and the request can be repeated. Then,
+in one transaction: the assessments, turns and interviews that used the resume (their
+foreign key is `ON DELETE SET NULL`, so they are deleted explicitly), the resume's
+claims, the resume, and the candidate record (name and email) if no other resume or
+interview still uses it.
+
+Personal data that remains after a deletion:
+
+- The sign-in account in Supabase Auth (email and password hash). There is no
+  account deletion yet; that has to be done in the Supabase dashboard.
+- Other resumes, and their interviews, until each is deleted.
+- The candidate record, when another resume or interview of the same candidate still
+  uses it.
+- Usage counters: the user id with daily counts, kept up to 7 days. Deleting does
+  not hand counts back.
+- Server logs (Render): request lines with resume and interview ids, visitor IP
+  addresses, and warnings naming storage paths (`<candidate id>/<resume id>.pdf`).
+- What was sent to Google Gemini (resume text, answers). Under Google's terms for the
+  unpaid tier, Google may keep and use it to improve its products; it cannot be
+  deleted from here.
+- Database backups, if the Supabase plan has them, until they expire.
+- Any offline ML export already made from an interview whose candidate consented.
+
 ### Frontend
 
 ```powershell

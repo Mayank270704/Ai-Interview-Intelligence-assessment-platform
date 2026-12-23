@@ -43,6 +43,32 @@ class ResumeUploadResponse(BaseModel):
     profile: CandidateProfile
 
 
+class ResumeListItem(BaseModel):
+    """One of the signed-in user's resumes, as listed on the dashboard."""
+
+    resume_id: str
+    candidate_id: str
+    full_name: str | None = None
+    # The most recent role named on the resume, e.g. "Data Scientist at Acme".
+    headline: str | None = None
+    uploaded_at: datetime
+    interview_count: int
+    has_stored_pdf: bool
+
+
+class ResumeListResponse(BaseModel):
+    items: list[ResumeListItem]
+
+
+class ResumeDeletionResponse(BaseModel):
+    """What a resume deletion removed."""
+
+    resume_id: str
+    pdf_deleted: bool
+    interviews_deleted: int
+    candidate_deleted: bool
+
+
 class InterviewStartRequest(BaseModel):
     """Request body for starting a persisted interview."""
 
