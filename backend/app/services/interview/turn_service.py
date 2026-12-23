@@ -136,6 +136,7 @@ class InterviewTurnService:
                 answer=answer,
                 candidate_profile=self.candidate_profile,
                 interview_context=self.brain.get_interview_state(),
+                known_concepts=[entry.concept for entry in self.knowledge_state.concept_states],
             )
             evaluation = self.evaluator.evaluate_answer(
                 question=asked_question.question,
@@ -244,6 +245,12 @@ class InterviewTurnService:
 
         service._restore_pending_claims(pending_claim_ids)
         service.difficulty = interview.difficulty
+        # Running notes stored by an earlier version may predate the current rules; they
+        # are always re-derived from each concept's latest state.
+        if service.knowledge_state.concept_states:
+            service.knowledge_state.summary = KnowledgeStateTracker.build_summary(
+                service.knowledge_state.concept_states
+            )
         return service
 
     def _persist_question(self, question: GeneratedQuestion) -> None:

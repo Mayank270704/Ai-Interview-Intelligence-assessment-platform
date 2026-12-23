@@ -3,6 +3,8 @@
 import json
 from typing import Any
 
+from app.ai.knowledge_intelligence.claims import reconcile_claim_relationships
+from app.ai.knowledge_intelligence.concepts import reconcile_analysis_concepts
 from app.ai.llm.client import LLMClient
 from app.schemas.answer import AnswerAnalysis
 from app.schemas.resume import CandidateProfile
@@ -51,10 +53,17 @@ class AnswerAnalyzer:
         answer: str,
         candidate_profile: CandidateProfile | None,
         interview_context: dict[str, Any] | None,
+        known_concepts: list[str] | None = None,
     ) -> str:
         """Build a structured prompt for the LLM answer analysis."""
         candidate_summary = AnswerAnalyzer._build_candidate_summary(candidate_profile)
         context_summary = json.dumps(interview_context or {}, ensure_ascii=False)
+        tracked = [name.strip() for name in known_concepts or [] if name.strip()]
+        tracked_concepts = (
+            "\n".join(f"- {name}" for name in dict.fromkeys(tracked))
+            if tracked
+            else "None yet."
+        )
 
         return f"""Analyze the candidate's answer for an interview question.
 
@@ -85,6 +94,30 @@ Interview context:
 {context_summary}
 ---
 
+Concepts already tracked in this interview:
+---
+{tracked_concepts}
+---
+
+Concept naming rules:
+- When a concept in this answer means the same thing as a tracked concept, use the tracked
+  name exactly, even if the question or the candidate words it differently (for example, a
+  candidate's "request deadlines" is the tracked "request timeouts" when both mean the time
+  limit placed on a request).
+- Reuse a tracked name only when the meaning is the same. A related but different concept --
+  a broader topic, a narrower technique, a neighbouring idea, or one that merely shares a
+  word -- gets its own name.
+- A concept belongs in missing_concepts only when the answer does not address it at all, in
+  any wording. If the answer explains the idea in its own terms, the concept is demonstrated
+  (or incorrect, if the explanation is wrong), not missing.
+- Each concept appears in at most one of demonstrated_concepts, missing_concepts, and
+  incorrect_concepts, and concept_evidence uses the same names.
+
+Resume claim relationship rules:
+- "contradicts" only when the answer states something that conflicts with the claim.
+- A vague, evasive, or off-topic answer neither supports nor contradicts a claim: use
+  "unrelated". Failing to explain a claim is not a contradiction.
+
 Assess the answer for:
 - technical correctness
 - demonstrated concepts
@@ -112,16 +145,24 @@ Return valid JSON matching the AnswerAnalysis schema.
         answer: str,
         candidate_profile: CandidateProfile | None = None,
         interview_context: dict[str, Any] | None = None,
+        known_concepts: list[str] | None = None,
     ) -> AnswerAnalysis:
-        """Analyze a candidate answer and return a structured assessment."""
+        """Analyze a candidate answer and return a structured assessment.
+
+        known_concepts are the concept names the interview already tracks. The model is
+        asked to reuse one when the meaning is the same; the result is then reconciled so
+        respelled names take the tracked name and a covered concept is never also missing.
+        """
         prompt = self._build_analysis_prompt(
             question=question,
             answer=answer,
             candidate_profile=candidate_profile,
             interview_context=interview_context,
+            known_concepts=known_concepts,
         )
 
         try:
-            return self.llm_client.generate_structured(prompt, AnswerAnalysis)
+            analysis = self.llm_client.generate_structured(prompt, AnswerAnalysis)
         except Exception as exc:
             raise ValueError(f"Failed to analyze answer: {exc}") from exc
+        return reconcile_claim_relationships(reconcile_analysis_concepts(analysis, known_concepts or []))

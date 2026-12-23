@@ -27,6 +27,13 @@ class ConceptState(BaseModel):
     incorrect: bool = Field(
         default=False, description="Whether the concept appears to be misunderstood"
     )
+    recovered: bool = Field(
+        default=False,
+        description=(
+            "Whether an earlier answer got this concept wrong and a later answer was judged "
+            "correct on it. The earlier mistake stays in the evidence."
+        ),
+    )
     evidence: list[str] = Field(
         default_factory=list,
         description="Interview evidence used to estimate the concept state",
@@ -54,6 +61,13 @@ class ClaimVerification(BaseModel):
     notes: list[str] = Field(
         default_factory=list,
         description="Additional context about how the claim was evaluated",
+    )
+    contradicted: bool = Field(
+        default=False,
+        description=(
+            "Whether any answer in the interview contradicted this claim. Once set it stays set, "
+            "so a later clarification cannot erase the contradiction."
+        ),
     )
 
     @property

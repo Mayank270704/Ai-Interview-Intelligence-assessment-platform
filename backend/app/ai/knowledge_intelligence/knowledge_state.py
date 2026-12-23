@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from app.ai.knowledge_intelligence.claims import is_inconclusive, reconcile_claim_relationships
+from app.ai.knowledge_intelligence.concepts import concept_key, reconcile_analysis_concepts
 from app.schemas.answer import AnswerAnalysis
 from app.schemas.evaluation import AnswerEvaluation
 from app.schemas.knowledge_state import CandidateKnowledgeState, ClaimVerification, ConceptState
@@ -29,19 +31,20 @@ class KnowledgeStateTracker:
         if not answer_analysis.concept_evidence:
             return list(answer_analysis.evidence)
 
-        key = concept.strip().lower()
+        key = concept_key(concept)
         matched: list[str] = []
         for entry in answer_analysis.concept_evidence:
-            if entry.concept.strip().lower() == key:
+            if concept_key(entry.concept) == key:
                 matched.extend(item for item in entry.evidence if item.strip())
         return list(dict.fromkeys(matched))
 
     @classmethod
     def _evaluate_concept_status(cls, concept: str, answer_analysis: AnswerAnalysis) -> ConceptState:
         evidence = cls._evidence_for_concept(concept, answer_analysis)
-        demonstrated = concept.lower() in {item.lower() for item in answer_analysis.demonstrated_concepts}
-        missing = concept.lower() in {item.lower() for item in answer_analysis.missing_concepts}
-        incorrect = concept.lower() in {item.lower() for item in answer_analysis.incorrect_concepts}
+        key = concept_key(concept)
+        demonstrated = key in {concept_key(item) for item in answer_analysis.demonstrated_concepts}
+        missing = key in {concept_key(item) for item in answer_analysis.missing_concepts}
+        incorrect = key in {concept_key(item) for item in answer_analysis.incorrect_concepts}
 
         if incorrect:
             confidence = "low"
@@ -67,11 +70,22 @@ class KnowledgeStateTracker:
 
     @classmethod
     def _merge_concept_state(cls, previous: ConceptState, current: ConceptState) -> ConceptState:
-        """Combine an accumulated concept state with the evidence from the latest answer."""
+        """Combine an accumulated concept state with the evidence from the latest answer.
+
+        The latest answer decides whether the concept is currently wrong: a later correct
+        answer clears an earlier mistake and marks the concept recovered, while the earlier
+        evidence -- including the mistake -- is kept.
+        """
         evidence = list(dict.fromkeys([*previous.evidence, *current.evidence]))
         demonstrated = previous.demonstrated or current.demonstrated
         incorrect = current.incorrect or (previous.incorrect and not current.demonstrated)
         missing = False if demonstrated else (previous.missing or current.missing)
+        if current.incorrect:
+            recovered = False
+        elif current.demonstrated:
+            recovered = previous.incorrect or previous.recovered
+        else:
+            recovered = previous.recovered and not incorrect
 
         if incorrect:
             confidence = "medium" if demonstrated else "low"
@@ -90,6 +104,7 @@ class KnowledgeStateTracker:
             demonstrated=demonstrated,
             missing=missing,
             incorrect=incorrect,
+            recovered=recovered,
             evidence=evidence,
         )
 
@@ -101,10 +116,10 @@ class KnowledgeStateTracker:
     ) -> list[ConceptState]:
         """Merge the latest turn into the accumulated states, keeping untouched concepts intact."""
         merged = [entry.model_copy(deep=True) for entry in accumulated]
-        positions = {entry.concept.lower(): index for index, entry in enumerate(merged)}
+        positions = {concept_key(entry.concept): index for index, entry in enumerate(merged)}
 
         for turn_state in turn_states:
-            key = turn_state.concept.lower()
+            key = concept_key(turn_state.concept)
             index = positions.get(key)
             if index is None:
                 merged.append(turn_state)
@@ -115,14 +130,27 @@ class KnowledgeStateTracker:
         return merged
 
     @staticmethod
-    def _build_summary(concept_states: list[ConceptState]) -> str:
+    def needs_follow_up(concept: ConceptState) -> bool:
+        """Whether the concept's latest state is still wrong or still not demonstrated."""
+        return concept.incorrect or (concept.missing and not concept.demonstrated)
+
+    @classmethod
+    def build_summary(cls, concept_states: list[ConceptState]) -> str:
+        """The running notes, written from each concept's latest state."""
         summary_parts: list[str] = []
-        strong = [entry.concept for entry in concept_states if entry.confidence == "high"]
-        weak = [entry.concept for entry in concept_states if entry.confidence == "low"]
+        strong = [
+            entry.concept
+            for entry in concept_states
+            if entry.confidence == "high" and entry.demonstrated and not entry.incorrect and not entry.recovered
+        ]
+        recovered = [entry.concept for entry in concept_states if entry.recovered and not entry.incorrect]
+        follow_up = [entry.concept for entry in concept_states if cls.needs_follow_up(entry)]
         if strong:
             summary_parts.append(f"Strong evidence for: {', '.join(strong[:3])}.")
-        if weak:
-            summary_parts.append(f"Needs follow-up: {', '.join(weak[:3])}.")
+        if recovered:
+            summary_parts.append(f"Recovered after a follow-up: {', '.join(recovered[:3])}.")
+        if follow_up:
+            summary_parts.append(f"Needs follow-up: {', '.join(follow_up[:3])}.")
         return " ".join(summary_parts) if summary_parts else "No concrete concept evidence was recorded yet."
 
     @staticmethod
@@ -191,6 +219,13 @@ class KnowledgeStateTracker:
         resume_claims: list[Claim] | None = None,
     ) -> CandidateKnowledgeState:
         """Merge the evidence from this answer into the knowledge state accumulated so far."""
+        accumulated = list(current_state.concept_states) if current_state else []
+        # The analyser already reuses tracked names; this keeps a respelled name from
+        # opening a second entry for the same concept.
+        answer_analysis = reconcile_claim_relationships(
+            reconcile_analysis_concepts(answer_analysis, [entry.concept for entry in accumulated])
+        )
+
         concepts: list[str] = []
         concepts.extend(answer_analysis.demonstrated_concepts)
         concepts.extend(answer_analysis.missing_concepts)
@@ -200,13 +235,12 @@ class KnowledgeStateTracker:
         seen: set[str] = set()
         for concept in concepts:
             normalized = concept.strip()
-            key = normalized.lower()
+            key = concept_key(normalized)
             if normalized and key not in seen:
                 deduplicated.append(normalized)
                 seen.add(key)
 
         turn_states = [self._evaluate_concept_status(concept, answer_analysis) for concept in deduplicated]
-        accumulated = list(current_state.concept_states) if current_state else []
 
         if not turn_states and not accumulated:
             turn_states = [
@@ -230,7 +264,7 @@ class KnowledgeStateTracker:
         return CandidateKnowledgeState(
             concept_states=concept_states,
             claim_verifications=claim_verifications,
-            summary=self._build_summary(concept_states),
+            summary=self.build_summary(concept_states),
         )
 
     @classmethod
@@ -261,6 +295,14 @@ class KnowledgeStateTracker:
                 "Earlier interview evidence conflicts with the latest answer for this claim."
             )
 
+        contradicted = previous.contradicted or current.contradicted
+        if contradicted and status == "supported":
+            notes.append(
+                "Supported after correction: an earlier answer contradicted this claim, "
+                "and a later answer supported it."
+            )
+            notes = list(dict.fromkeys(notes))
+
         return ClaimVerification(
             claim_id=previous.claim_id or current.claim_id,
             claim_text=previous.claim_text,
@@ -268,6 +310,7 @@ class KnowledgeStateTracker:
             confidence=confidence,
             evidence=evidence,
             notes=notes,
+            contradicted=contradicted,
         )
 
     def verify_resume_claim(
@@ -276,16 +319,26 @@ class KnowledgeStateTracker:
         answer_analysis: AnswerAnalysis,
         previous_verification: ClaimVerification | None = None,
     ) -> ClaimVerification:
-        """Verify a resume claim, accumulating evidence from any earlier verification."""
+        """Verify a resume claim, accumulating evidence from any earlier verification.
+
+        Only a conflicting statement contradicts a claim. A vague or off-topic answer leaves
+        it not verified (uncertain), whatever relationship the analysis gave it, so it never
+        changes an earlier verification.
+        """
         related = answer_analysis.resume_claim_relationships
         matching = [item for item in related if item.claim_text.lower() == claim.claim_text.lower()]
-        support = any(item.relationship == "supports" for item in matching)
-        contradiction = any(item.relationship == "contradicts" for item in matching)
+        relationships = {item.relationship.strip().lower() for item in matching}
+        inconclusive = is_inconclusive(answer_analysis)
+        support = "supports" in relationships and not inconclusive
+        contradiction = "contradicts" in relationships and not inconclusive
         evidence = [item.evidence for item in matching if item.evidence]
         evidence.extend(answer_analysis.evidence)
         evidence = list(dict.fromkeys(evidence))
 
-        if contradiction:
+        if inconclusive:
+            status = "uncertain"
+            confidence = "low"
+        elif contradiction:
             status = "unsupported"
             confidence = "high"
         elif support and not answer_analysis.incorrect_concepts:
@@ -302,7 +355,11 @@ class KnowledgeStateTracker:
             confidence = "low"
 
         notes = []
-        if status == "supported":
+        if inconclusive:
+            notes.append(
+                "Not verified: the answer was too vague or off-topic to support or contradict the claim."
+            )
+        elif status == "supported":
             notes.append("The answer directly supports the resume claim with evidence.")
         elif status == "unsupported":
             notes.append("The answer does not provide credible support for the resume claim.")
@@ -316,6 +373,7 @@ class KnowledgeStateTracker:
             confidence=confidence,
             evidence=evidence,
             notes=notes,
+            contradicted=contradiction,
         )
 
         if previous_verification is None:

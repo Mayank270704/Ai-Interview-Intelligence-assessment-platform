@@ -13,7 +13,11 @@ class ResumeClaimRelationship(BaseModel):
     )
     relationship: str = Field(
         ...,
-        description="How the answer relates to the claim (supports, contradicts, clarifies, or unrelated)",
+        description=(
+            "How the answer relates to the claim (supports, contradicts, clarifies, or unrelated). "
+            "contradicts means the answer states something that conflicts with the claim; a vague "
+            "or off-topic answer is unrelated."
+        ),
     )
     evidence: Optional[str] = Field(
         None,

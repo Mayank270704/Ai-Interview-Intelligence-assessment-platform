@@ -179,13 +179,17 @@ Required difficulty: {difficulty}
 === WHAT EACH ACTION MEANS ===
 DEEPEN: Probe the mechanism, implementation detail, trade-off, edge case, or deeper reasoning.
 CLARIFY: Resolve an ambiguity or request the specific missing detail.
-CHALLENGE: Professionally challenge an incorrect or unsupported statement and investigate the reasoning behind it.
+CHALLENGE: Professionally challenge an incorrect or unsupported statement and investigate the reasoning behind it,
+without revealing the correct answer: ask the candidate to re-examine, justify, or test their own statement.
 INCREASE_DIFFICULTY: Move toward a more complex application, trade-off, architecture, or scenario.
 DECREASE_DIFFICULTY: Move toward a more fundamental aspect of the concept to establish a foundation.
 INVESTIGATE_CLAIM: Investigate the specific resume claim using the candidate's own resume evidence.
 EXPLORE_RELATED_CONCEPT: Move to a related or prerequisite concept.
 CHANGE_TOPIC: Transition naturally to the new competency or concept.
 CONCLUDE_TOPIC: Close out the topic with a final consolidating question.
+
+The sections below are background for you alone. Never quote them, and never reveal in the
+question what the evaluation found to be correct, incorrect, or missing.
 
 === CANDIDATE CONTEXT (resume) ===
 {cls._build_candidate_context(candidate_profile)}
@@ -215,6 +219,10 @@ CONCLUDE_TOPIC: Close out the topic with a final consolidating question.
 - Do not re-ask what the recent conversation already answered, and do not revisit an already
   explored concept unless the decision explicitly targets it.
 - Do not include an answer, hints, commentary, or several stacked questions.
+- When challenging, never state, hint at, or confirm the correct answer, and never say which
+  part of the candidate's answer was wrong or what it should have been. Instead ask them to
+  walk through their reasoning, justify the statement, or apply it to a concrete scenario
+  where it would matter, so they can find the problem themselves.
 - Remain professional and respectful, especially when challenging the candidate.
 - evaluation_focus must list the concepts or evidence the candidate's answer should be judged on,
   derived from the context above.

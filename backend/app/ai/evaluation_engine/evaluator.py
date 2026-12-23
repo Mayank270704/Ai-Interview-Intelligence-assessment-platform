@@ -40,11 +40,40 @@ class AnswerEvaluator:
         return mapping.get(value, "limited")
 
     @staticmethod
+    def quoted_evidence_count(answer_analysis: AnswerAnalysis) -> int:
+        """Distinct non-blank quotes across the answer-level and per-concept evidence."""
+        quotes = [item.strip() for item in answer_analysis.evidence]
+        for entry in answer_analysis.concept_evidence:
+            quotes.extend(item.strip() for item in entry.evidence)
+        return len({quote for quote in quotes if quote})
+
+    @staticmethod
     def _confidence_from_analysis(answer_analysis: AnswerAnalysis) -> str:
-        evidence_count = len(answer_analysis.evidence)
-        if evidence_count >= 3 and not answer_analysis.incorrect_concepts:
+        """How confidently the answer could be judged, which sets its weight in the scores.
+
+        The weight measures how clear the judgement is, never whether the answer was right,
+        so correct and incorrect answers are treated alike:
+        - high: the answer was clearly judged correct or incorrect and the analysis quotes at
+          least one piece of evidence (however short the answer), or it was judged partially
+          correct with three or more quotes;
+        - medium: some evidence, or concepts judged right or wrong, but not enough for high;
+          an answer whose correctness could not be judged ("unknown") never rises above this;
+        - low: nothing in the answer could be judged.
+
+        Quotes are counted once each, from the answer-level evidence and the evidence stored
+        under every concept.
+        """
+        evidence_count = AnswerEvaluator.quoted_evidence_count(answer_analysis)
+        correctness = answer_analysis.technical_correctness.strip().lower()
+        if correctness in {"correct", "incorrect"} and evidence_count >= 1:
             return "high"
-        if evidence_count >= 1 or answer_analysis.demonstrated_concepts:
+        if correctness == "partially_correct" and evidence_count >= 3:
+            return "high"
+        if (
+            evidence_count >= 1
+            or answer_analysis.demonstrated_concepts
+            or answer_analysis.incorrect_concepts
+        ):
             return "medium"
         return "low"
 

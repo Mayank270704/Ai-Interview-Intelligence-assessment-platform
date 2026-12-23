@@ -27,6 +27,10 @@ _CLAIM_SCALE = {
 _DEFAULT_SCALE_SCORE = 50
 _DEFAULT_CONFIDENCE_WEIGHT = 0.5
 _DEFAULT_CLAIM_SCORE = 50
+# A claim an answer contradicted and a later answer supported ("Supported after
+# correction") scores at most this. The contradiction is never erased, and a claim
+# that is never corrected keeps its own low "unsupported" score.
+CORRECTED_CLAIM_CAP = 65
 
 
 @dataclass
@@ -72,11 +76,22 @@ def _score_claim_verifications(claims: list[ClaimVerification]) -> int | None:
     """
     if not claims:
         return None
-    scores = [
-        _CLAIM_SCALE.get((_normalize(claim.status), _normalize(claim.confidence)), _DEFAULT_CLAIM_SCORE)
-        for claim in claims
-    ]
+    scores = [_score_claim(claim) for claim in claims]
     return _clamp(sum(scores) / len(scores))
+
+
+def is_supported_after_correction(claim: ClaimVerification) -> bool:
+    """A claim an earlier answer contradicted and the latest evidence supports."""
+    return claim.contradicted and _normalize(claim.status) == "supported"
+
+
+def _score_claim(claim: ClaimVerification) -> int:
+    score = _CLAIM_SCALE.get(
+        (_normalize(claim.status), _normalize(claim.confidence)), _DEFAULT_CLAIM_SCORE
+    )
+    if is_supported_after_correction(claim):
+        return min(score, CORRECTED_CLAIM_CAP)
+    return score
 
 
 def score_interview(
@@ -90,7 +105,8 @@ def score_interview(
     of completeness and relevance), weighted by that turn's own evaluation confidence so
     weakly-evidenced turns influence the aggregate less than strongly-evidenced ones.
     Resume claim accuracy comes from the interview's final claim verification state, not
-    from any single turn.
+    from any single turn; a claim supported only after a contradiction scores at most
+    CORRECTED_CLAIM_CAP.
     """
     if not evaluations:
         raise ValueError("At least one answered turn is required to score an interview.")

@@ -96,7 +96,7 @@ def test_deterministic_fallback_without_knowledge_state_still_produces_a_summary
     assessment = generator.generate("interview-1", "Backend Engineering", [_evaluation()], None)
 
     assert assessment.strengths == ["No clear strengths were established from the available evidence."]
-    assert assessment.weaknesses == ["No significant weaknesses were identified from the available evidence."]
+    assert assessment.weaknesses == ["No unresolved weaknesses were found."]
     assert "Backend Engineering" in assessment.summary
 
 
