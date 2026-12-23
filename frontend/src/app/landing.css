@@ -608,8 +608,6 @@
   margin-top: 26px;
 }
 
-.lp-js .lp-chip { opacity: 0; transform: translateY(6px); }
-.lp-js .lp-extract-step { opacity: 0; transform: translateY(10px); }
 .lp-js .lp-next-q { opacity: 0; transform: translateY(8px); }
 .lp-js .lp-bar i { transform: scaleX(0); }
 
@@ -646,97 +644,6 @@
   flex-shrink: 0;
 }
 .lp-feature p { margin-top: 7px; font-size: 0.92rem; }
-
-/* --- Step labels (resume intelligence) ---------------------------------- */
-
-.lp-flow-label { font-size: 0.95rem; font-weight: 550; color: var(--lp-ink); }
-.lp-flow-sub { font-size: 0.8rem; color: var(--lp-muted); margin-top: 2px; }
-
-/* --- Resume intelligence ------------------------------------------------- */
-
-.lp-resume { display: grid; gap: 14px; }
-.lp-resume-card {
-  border: 1px solid var(--lp-line);
-  border-radius: var(--lp-radius);
-  background: #fff;
-  padding: 18px;
-  box-shadow: var(--lp-shadow);
-}
-.lp-resume-head {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--lp-line-soft);
-}
-.lp-resume-doc {
-  width: 34px;
-  height: 42px;
-  border-radius: 5px;
-  background: linear-gradient(160deg, #eef4ff, #dbe6fb);
-  border: 1px solid rgba(59, 130, 246, 0.24);
-  position: relative;
-  flex-shrink: 0;
-}
-.lp-resume-doc::after {
-  content: "";
-  position: absolute;
-  inset: 8px 7px auto;
-  height: 2px;
-  border-radius: 2px;
-  background: rgba(59, 130, 246, 0.4);
-  box-shadow: 0 6px 0 rgba(59, 130, 246, 0.28), 0 12px 0 rgba(59, 130, 246, 0.18);
-}
-.lp-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
-.lp-chip {
-  font-size: 0.78rem;
-  font-weight: 550;
-  padding: 5px 11px;
-  border-radius: 999px;
-  border: 1px solid var(--lp-line);
-  color: var(--lp-ink-2);
-  background: #fbfcfe;
-  transition: opacity 0.45s ease, transform 0.45s ease;
-  transition-delay: calc(var(--lp-i) * 70ms);
-}
-.is-visible .lp-chip { opacity: 1; transform: none; }
-.lp-chip[data-claim="true"] {
-  border-color: rgba(139, 92, 246, 0.42);
-  background: rgba(139, 92, 246, 0.07);
-  color: #5b21b6;
-}
-
-.lp-extract { display: grid; gap: 10px; }
-.lp-extract-step {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 13px 15px;
-  border-radius: 12px;
-  border: 1px solid var(--lp-line);
-  background: #fff;
-  font-size: 0.88rem;
-  color: var(--lp-ink);
-  transition: opacity 0.5s ease, transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
-  transition-delay: calc(var(--lp-i) * 220ms);
-}
-.is-visible .lp-extract-step { opacity: 1; transform: none; }
-.lp-extract-step[data-final="true"] {
-  border-color: transparent;
-  background: var(--lp-ink);
-  color: #fff;
-  font-weight: 500;
-}
-.lp-extract-kind {
-  font-size: 0.64rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--lp-faint);
-  flex-shrink: 0;
-  width: 92px;
-}
-.lp-extract-step[data-final="true"] .lp-extract-kind { color: rgba(255, 255, 255, 0.55); }
 
 /* --- Multimodal cards ---------------------------------------------------- */
 
@@ -1321,7 +1228,6 @@
   .lp-shell { padding-inline: 18px; }
   .lp-mock-question { grid-template-columns: 62px minmax(0, 1fr); }
   .lp-mock-question .avatar-figure { max-width: 62px; }
-  .lp-extract-kind { width: 74px; font-size: 0.6rem; }
   .lp-hero-actions .lp-btn { width: 100%; }
   .lp-announce-inner { font-size: 0.74rem; padding-inline: 16px; }
 }
@@ -1338,8 +1244,6 @@
     transition-delay: 0ms !important;
   }
   .lp-reveal,
-  .lp-chip,
-  .lp-extract-step,
   .lp-next-q {
     opacity: 1 !important;
     transform: none !important;
@@ -1362,9 +1266,6 @@
   margin: 0;
   padding: 0;
 }
-
-.lp-flow-label,
-.lp-flow-sub { display: block; }
 
 /* Reveal wrappers are grid children, so the card fills the track rather than
    collapsing to its own content height. */
