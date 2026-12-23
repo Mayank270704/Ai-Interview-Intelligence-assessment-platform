@@ -1,4 +1,5 @@
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -11,6 +12,7 @@ from app.api.v1.candidates import router as candidates_router
 from app.api.v1.health import router as health_router
 from app.api.v1.interviews import router as interviews_router
 from app.api.v1.resumes import router as resumes_router
+from app.core import config
 from app.core.config import APP_NAME, CORS_ALLOW_ORIGINS, missing_required_settings
 
 logger = logging.getLogger(__name__)
@@ -31,6 +33,12 @@ async def lifespan(_: FastAPI):
             "Missing required configuration: %s. See backend/.env.example; the "
             "features that depend on these settings will fail until they are set.",
             ", ".join(missing),
+        )
+    if config.TRUSTED_PROXY_HOPS == 0 and os.getenv("FORWARDED_ALLOW_IPS", "").strip() == "*":
+        logger.warning(
+            "FORWARDED_ALLOW_IPS=* with TRUSTED_PROXY_HOPS=0: the login/signup limiter keys on the "
+            "address uvicorn takes from the visitor-supplied end of X-Forwarded-For. Set "
+            "TRUSTED_PROXY_HOPS to the number of proxies in front of this API (see README)."
         )
     yield
 

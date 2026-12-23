@@ -275,6 +275,9 @@ def test_only_health_and_credential_endpoints_are_public():
     """Every route except health/login/signup must require authentication."""
     expected_public = {
         ("GET", "/api/v1/health"),
+        # Answers 404 unless CLIENT_IP_DIAGNOSTICS is on, and then shows the caller
+        # only its own request headers (tests/api/test_client_identity.py).
+        ("GET", "/api/v1/health/client"),
         ("POST", "/api/v1/auth/login"),
         ("POST", "/api/v1/auth/signup"),
     }

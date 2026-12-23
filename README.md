@@ -109,6 +109,27 @@ comes back as text only.
 `CORS_ALLOW_ORIGINS` must be set explicitly in any deployment; the default only
 covers local frontend development. Never commit a filled-in `.env`.
 
+### Behind a reverse proxy (Render)
+
+The login and signup rate limiter identifies a visitor by IP address. Behind a
+proxy the socket address is the proxy's, so every visitor would share one limit;
+and the leftmost `X-Forwarded-For` entry is whatever the visitor sent, so trusting
+it would let anyone reset their limit with a faked header. (Render's Python
+runtime sets `FORWARDED_ALLOW_IPS=*`, which makes uvicorn do exactly that.)
+
+`TRUSTED_PROXY_HOPS` tells the API how many proxies append to `X-Forwarded-For`;
+it keys on the entry that many places from the right. Render does not document
+its header layout, so set it from evidence:
+
+1. Deploy with `TRUSTED_PROXY_HOPS=1` and `CLIENT_IP_DIAGNOSTICS=true`.
+2. Open `https://<your-api>/api/v1/health/client` in a browser. `limiter_key`
+   must be your own public IP address.
+3. Run `curl -H "X-Forwarded-For: 1.2.3.4" https://<your-api>/api/v1/health/client`.
+   `limiter_key` must still be your real address, not `1.2.3.4`.
+4. If `limiter_key` is instead a Render or Cloudflare address, increase
+   `TRUSTED_PROXY_HOPS` by one and repeat.
+5. Set `CLIENT_IP_DIAGNOSTICS=false` (or remove it) and redeploy.
+
 ### Frontend
 
 ```powershell

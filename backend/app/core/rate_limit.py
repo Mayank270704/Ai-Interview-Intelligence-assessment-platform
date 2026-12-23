@@ -4,17 +4,23 @@ Deliberately dependency-free and in-process: it blunts credential-stuffing and
 signup-abuse bursts against a single API worker. It is NOT a distributed
 limiter -- each worker or replica keeps its own counters, so a production
 deployment should also rate-limit at the edge (load balancer / WAF / API
-gateway). The client is identified by its socket address, not by a
-client-supplied header such as X-Forwarded-For, which callers can spoof; run
-uvicorn with --proxy-headers behind a trusted proxy so that address is correct.
+gateway). The client is identified by client_key(): the socket address, or behind a
+reverse proxy the X-Forwarded-For entry TRUSTED_PROXY_HOPS places from the right
+-- the address the nearest trusted proxy saw. Entries further left are whatever
+the visitor sent and are never used, so a faked header cannot buy a fresh limit.
+This does not depend on uvicorn's --proxy-headers/FORWARDED_ALLOW_IPS handling,
+which with FORWARDED_ALLOW_IPS=* takes the leftmost, visitor-supplied entry.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import threading
 import time
 
 from fastapi import HTTPException, Request
+
+from app.core import config
 
 
 class RateLimiter:
@@ -58,7 +64,35 @@ class RateLimiter:
             self._hits.clear()
 
 
+def forwarded_for(request: Request) -> list[str]:
+    """The X-Forwarded-For entries, left to right, across repeated headers."""
+    entries: list[str] = []
+    for value in request.headers.getlist("x-forwarded-for"):
+        entries.extend(part.strip() for part in value.split(",") if part.strip())
+    return entries
+
+
+def _is_ip(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return True
+
+
 def client_key(request: Request) -> str:
-    """Identify the caller by socket address, falling back to a shared bucket."""
+    """Identify the caller for per-visitor limits.
+
+    With TRUSTED_PROXY_HOPS = n > 0, the caller is the n-th X-Forwarded-For entry
+    from the right: the address the outermost trusted proxy received the request
+    from. If that entry is missing or not an IP address, the request did not come
+    through the expected proxies, and the socket peer is used instead -- never an
+    entry the visitor could have written.
+    """
+    hops = config.TRUSTED_PROXY_HOPS
+    if hops > 0:
+        entries = forwarded_for(request)
+        if len(entries) >= hops and _is_ip(entries[-hops]):
+            return entries[-hops]
     client = request.client
     return client.host if client else "unknown"

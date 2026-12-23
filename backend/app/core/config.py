@@ -56,6 +56,16 @@ CORS_ALLOW_ORIGINS = [
     if origin.strip()
 ]
 
+# Client identification behind a reverse proxy (used by the login/signup limiter).
+# TRUSTED_PROXY_HOPS is how many proxies in front of this API append to
+# X-Forwarded-For. The visitor is the entry that many places from the right: the
+# entries to its left are whatever the visitor sent and are never trusted. 0 (the
+# default, for local development) uses the socket peer and ignores the header.
+TRUSTED_PROXY_HOPS = max(0, int(os.getenv("TRUSTED_PROXY_HOPS", "0") or 0))
+# When true, GET /api/v1/health/client shows the caller the headers it arrived with,
+# to set TRUSTED_PROXY_HOPS from evidence. Leave off outside that check.
+CLIENT_IP_DIAGNOSTICS = os.getenv("CLIENT_IP_DIAGNOSTICS", "").strip().lower() in {"1", "true", "yes"}
+
 
 def validate_llm_config() -> None:
     """Validate LLM settings at the LLM boundary."""
