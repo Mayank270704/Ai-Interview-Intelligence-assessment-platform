@@ -7,6 +7,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { isCurrent, NEW_INTERVIEW_HREF, PRIMARY_NAV } from "@/components/shell/routes";
 import { ButtonLink, Icon } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { SIGNUPS_OPEN, signupLinkLabel } from "@/services/auth/signups";
 
 /**
  * Header navigation for the current auth state.
@@ -81,7 +82,7 @@ export default function HeaderNav() {
           Log in
         </ButtonLink>
         <ButtonLink href="/signup" size="sm">
-          Sign up
+          {signupLinkLabel(SIGNUPS_OPEN)}
         </ButtonLink>
       </nav>
     );

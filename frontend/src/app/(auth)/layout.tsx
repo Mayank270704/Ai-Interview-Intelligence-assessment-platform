@@ -1,40 +1,18 @@
-import { Evidence } from "@/components/ui";
+import { Inter, Montserrat, Sora } from "next/font/google";
 
 import styles from "./auth.module.css";
 
+/* Sora: the logo and headings. Inter: everything else. Montserrat only sets the
+   resume line on the login page; Verdana (the question) is a system font. */
+const sora = Sora({ subsets: ["latin"], weight: ["600", "700"], variable: "--font-auth-display" });
+const inter = Inter({ subsets: ["latin"], variable: "--font-auth-text" });
+const montserrat = Montserrat({ subsets: ["latin"], weight: ["500", "600"], variable: "--font-auth-resume" });
+
 /**
- * Shared frame for login and signup: the form, and beside it on wide screens a
- * single worked example of what the product does with a resume. The example is
- * captioned as illustrative; it is not a real candidate.
+ * Login and signup: a white form side and a dark example side, full height.
+ * The site header steps aside on these routes (see components/shell/routes.ts);
+ * the skip link and the server wake-up banner, from the root layout, stay.
  */
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <main className={styles.page}>
-      <div className={styles.form}>{children}</div>
-
-      <figure className={styles.specimen} aria-labelledby="auth-specimen-caption">
-        <p className={styles.specimenTitle}>How an interview starts</p>
-        <ol className={styles.thread}>
-          <li className={styles.step}>
-            <p className={styles.stepLabel}>From the resume</p>
-            <p className={styles.claim}>
-              <Evidence>Cut p95 search latency from 900 ms to 220 ms</Evidence> by moving retrieval to a
-              hybrid index.
-            </p>
-          </li>
-          <li className={styles.step}>
-            <p className={styles.stepLabel}>The interviewer asks</p>
-            <p className={`serif ${styles.question}`}>
-              Going from 900 to 220 milliseconds is a big drop. What did the hybrid index give up to get
-              there, and how did you measure it?
-            </p>
-          </li>
-        </ol>
-        <figcaption id="auth-specimen-caption" className={styles.caption}>
-          An illustrative example: claims in your resume become questions, and your answers are
-          checked against them.
-        </figcaption>
-      </figure>
-    </main>
-  );
+  return <main className={`${styles.page} ${sora.variable} ${inter.variable} ${montserrat.variable}`}>{children}</main>;
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { Button, ButtonLink, Icon, Notice, PageHeader, PasswordField, TextField } from "@/components/ui";
+import { Button, ButtonLink, Icon, Notice, PasswordField, TextField } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useValidatedField } from "@/hooks/useValidatedField";
 import { authErrorMessage } from "@/services/auth/messages";
@@ -70,7 +70,7 @@ export default function SignupForm() {
     return (
       <section className={styles.confirm} aria-labelledby="confirm-heading">
         <Icon name="status-supported" size={28} className={styles.confirmIcon} />
-        <h1 id="confirm-heading" ref={confirmationHeadingRef} tabIndex={-1}>
+        <h1 id="confirm-heading" ref={confirmationHeadingRef} tabIndex={-1} className={styles.title}>
           Check your email
         </h1>
         <p>
@@ -87,10 +87,12 @@ export default function SignupForm() {
 
   return (
     <>
-      <PageHeader
-        title="Create your account"
-        lede="Upload a resume, then practise interviews that ask about what you've actually done."
-      />
+      <header className={styles.head}>
+        <h1 className={styles.title}>Create your account</h1>
+        <p className={styles.lede}>
+          Upload a resume, then practise interviews that ask about what you&rsquo;ve actually done.
+        </p>
+      </header>
 
       <form onSubmit={handleSubmit} noValidate>
         <TextField
@@ -98,6 +100,7 @@ export default function SignupForm() {
           label="Email"
           type="email"
           autoComplete="email"
+          placeholder="you@example.com"
           inputMode="email"
           autoCapitalize="none"
           spellCheck={false}
@@ -111,6 +114,7 @@ export default function SignupForm() {
           label="Password"
           hint={`At least ${PASSWORD_MIN} characters.`}
           autoComplete="new-password"
+          textToggle
           required
           disabled={submitting}
           error={password.error}

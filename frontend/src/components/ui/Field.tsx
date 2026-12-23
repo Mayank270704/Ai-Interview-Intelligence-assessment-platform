@@ -101,10 +101,13 @@ export function TextAreaField({ label, hint, error, optional, id, className, ...
   );
 }
 
-type PasswordFieldProps = Omit<TextFieldProps, "type">;
+type PasswordFieldProps = Omit<TextFieldProps, "type"> & {
+  /** Show the words "Show" / "Hide" on the toggle instead of an eye icon. */
+  textToggle?: boolean;
+};
 
 /** A password input with a show/hide toggle. Paste and password managers work. */
-export function PasswordField({ label, hint, error, optional, id, className, ...input }: PasswordFieldProps) {
+export function PasswordField({ label, hint, error, optional, id, className, textToggle, ...input }: PasswordFieldProps) {
   const ids = useFrameIds(id, hint, error);
   const [visible, setVisible] = useState(false);
   return (
@@ -122,14 +125,19 @@ export function PasswordField({ label, hint, error, optional, id, className, ...
         />
         <button
           type="button"
-          className="input-affix__button"
+          className={["input-affix__button", textToggle && "input-affix__button--text"].filter(Boolean).join(" ")}
           onClick={() => setVisible((current) => !current)}
           aria-label={visible ? "Hide password" : "Show password"}
           aria-pressed={visible}
           aria-controls={ids.id}
           disabled={input.disabled}
         >
-          <Icon name={visible ? "eye-off" : "eye"} size={20} />
+          {textToggle ? (
+            // The accessible name ("Show password") starts with the visible word.
+            <span aria-hidden="true">{visible ? "Hide" : "Show"}</span>
+          ) : (
+            <Icon name={visible ? "eye-off" : "eye"} size={20} />
+          )}
         </button>
       </div>
     </Frame>

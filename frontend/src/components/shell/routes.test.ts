@@ -8,6 +8,12 @@ test("the landing page gets no application chrome", () => {
   assert.equal(shellVariantFor(null), "none");
 });
 
+test("login and signup carry their own brand, so the site header steps aside", () => {
+  for (const path of ["/login", "/signup", "/login/", "/signup/"]) {
+    assert.equal(shellVariantFor(path), "none", path);
+  }
+});
+
 test("every interview room is a focus route", () => {
   for (const path of ["/interview/text", "/interview/voice", "/interview/video", "/interview/voice/"]) {
     assert.equal(shellVariantFor(path), "focus", path);
@@ -15,7 +21,7 @@ test("every interview room is a focus route", () => {
 });
 
 test("setup and every other route keep the full header", () => {
-  for (const path of ["/interview/setup", "/dashboard", "/results", "/resume/upload", "/login", "/missing"]) {
+  for (const path of ["/interview/setup", "/dashboard", "/results", "/resume/upload", "/sample", "/missing"]) {
     assert.equal(shellVariantFor(path), "app", path);
   }
 });

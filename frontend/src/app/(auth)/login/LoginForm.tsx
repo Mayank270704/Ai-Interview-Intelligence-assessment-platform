@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { Button, Notice, PageHeader, PasswordField, TextField } from "@/components/ui";
+import { Button, Notice, PasswordField, TextField } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
 import { useValidatedField } from "@/hooks/useValidatedField";
 import { authErrorMessage } from "@/services/auth/messages";
 import { safeNextPath, withNext } from "@/services/auth/redirect";
+import { SIGNUPS_OPEN } from "@/services/auth/signups";
 import { validateEmail, validateLoginPassword } from "@/services/auth/validation";
 
 import styles from "../auth.module.css";
@@ -61,7 +62,10 @@ export default function LoginForm() {
 
   return (
     <>
-      <PageHeader title="Log in" lede="Continue your interview practice where you left off." />
+      <header className={styles.head}>
+        <h1 className={styles.title}>Welcome back</h1>
+        <p className={styles.lede}>Log in and pick up your interview practice where you left it.</p>
+      </header>
 
       <form onSubmit={handleSubmit} noValidate>
         <TextField
@@ -69,6 +73,7 @@ export default function LoginForm() {
           label="Email"
           type="email"
           autoComplete="email"
+          placeholder="you@example.com"
           inputMode="email"
           autoCapitalize="none"
           spellCheck={false}
@@ -81,6 +86,7 @@ export default function LoginForm() {
           id="password"
           label="Password"
           autoComplete="current-password"
+          textToggle
           required
           disabled={submitting}
           error={password.error}
@@ -104,7 +110,8 @@ export default function LoginForm() {
       </form>
 
       <p className={styles.switch}>
-        New here? <Link href={withNext("/signup", rawNext)}>Create an account</Link>
+        New here?{" "}
+        <Link href={withNext("/signup", rawNext)}>{SIGNUPS_OPEN ? "Create an account" : "Ask for an invite"}</Link>
       </p>
     </>
   );

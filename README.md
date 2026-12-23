@@ -216,10 +216,16 @@ Personal data that remains after a deletion:
 cd frontend
 npm install
 copy .env.example .env.local   # NEXT_PUBLIC_API_URL, default http://localhost:8000/api/v1
+                               # NEXT_PUBLIC_SIGNUPS_OPEN, default false (invite only)
 npm run dev
 ```
 
 The frontend runs on port 3000 and the API on port 8000.
+
+Accounts are invite only unless `NEXT_PUBLIC_SIGNUPS_OPEN=true` is set when the
+frontend is built. Until then `/signup` offers the sample report and a link to ask
+for an invite, and the header says "Get an invite" instead of "Sign up". The
+backend's signup endpoint is unchanged.
 
 Every page is served with security headers (`frontend/src/security-headers.ts`): a
 Content-Security-Policy, `X-Content-Type-Options: nosniff`, a `Referrer-Policy`, a
