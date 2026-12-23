@@ -42,7 +42,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${instrumentSans.variable} ${newsreader.variable}`}>
+    <html
+      lang="en"
+      className={`${instrumentSans.variable} ${newsreader.variable}`}
+      suppressHydrationWarning
+    >
       <body>
         <a className="skip-link" href={`#${CONTENT_ID}`}>
           Skip to content
