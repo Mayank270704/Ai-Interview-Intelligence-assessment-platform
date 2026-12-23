@@ -7,9 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
-from app.api.v1.auth import login_limiter
+from app.api.v1.auth import login_account_limiter, login_limiter, login_visitor_limiter, signup_limiter
 from app.core import config
-from app.core.rate_limit import client_key
+from app.core.rate_limit import client_identity, client_key
 from app.db import supabase_auth
 from app.main import app
 
@@ -118,3 +118,91 @@ def test_the_diagnostic_route_shows_the_caller_its_own_headers_when_on(hops, mon
     assert body["x_forwarded_for"] == ["1.2.3.4", "198.51.100.20"]
     assert body["limiter_key"] == "198.51.100.20"
     assert body["trusted_proxy_hops"] == 1
+
+
+# --- Limits that hold even when TRUSTED_PROXY_HOPS is wrong ----------------------
+
+
+@pytest.fixture
+def failing_login(monkeypatch):
+    monkeypatch.setattr(
+        supabase_auth,
+        "sign_in",
+        MagicMock(side_effect=supabase_auth.SupabaseAuthError(401, "Invalid email or password.")),
+    )
+    return TestClient(app)
+
+
+def _login(client: TestClient, email: str, forwarded: str | None = None) -> int:
+    headers = {"X-Forwarded-For": forwarded} if forwarded else {}
+    return client.post(
+        "/api/v1/auth/login", json={"email": email, "password": "wrong-password"}, headers=headers
+    ).status_code
+
+
+def test_an_unconfigured_proxy_marks_the_key_as_shared(hops):
+    hops(0)
+    assert client_identity(_request(forwarded=["198.51.100.20"])) == ("10.0.0.7", False)
+    assert client_identity(_request()) == ("10.0.0.7", True)
+    hops(1)
+    assert client_identity(_request(forwarded=["198.51.100.20"])) == ("198.51.100.20", True)
+
+
+def test_users_behind_an_unconfigured_proxy_do_not_share_a_login_limit(hops, monkeypatch, failing_login):
+    """Render with TRUSTED_PROXY_HOPS=0: every request comes from the proxy's address."""
+    hops(0)
+    monkeypatch.setattr(login_limiter, "_max_requests", 2)
+    for n in range(3):
+        _login(failing_login, "alice@example.com", forwarded=f"198.51.100.{n}")
+    assert _login(failing_login, "alice@example.com", forwarded="198.51.100.9") == 429
+    # Bob, behind the same proxy address, has his own limit.
+    assert _login(failing_login, "bob@example.com", forwarded="198.51.100.30") == 401
+
+
+@pytest.mark.parametrize("configured_hops", [0, 1])
+def test_a_faked_header_never_resets_the_limit_for_an_account(hops, monkeypatch, failing_login, configured_hops):
+    hops(configured_hops)
+    monkeypatch.setattr(login_limiter, "_max_requests", 2)
+    statuses = [
+        _login(failing_login, "Alice@Example.com ", forwarded=f"9.9.9.{n}, 198.51.100.20") for n in range(3)
+    ]
+    assert statuses[-1] == 429
+
+
+def test_one_account_is_limited_across_many_real_visitors(hops, monkeypatch, failing_login):
+    hops(1)
+    monkeypatch.setattr(login_account_limiter, "_max_requests", 3)
+    statuses = [_login(failing_login, "alice@example.com", forwarded=f"198.51.100.{n}") for n in range(4)]
+    assert statuses == [401, 401, 401, 429]
+
+
+def test_one_visitor_trying_many_accounts_is_limited_only_when_the_key_is_theirs(hops, monkeypatch, failing_login):
+    monkeypatch.setattr(login_visitor_limiter, "_max_requests", 3)
+    hops(1)
+    trusted = [_login(failing_login, f"user{n}@example.com", forwarded="198.51.100.20") for n in range(4)]
+    assert trusted[-1] == 429
+
+    login_visitor_limiter.reset()
+    hops(0)  # shared proxy address: this limit would lump every visitor together
+    shared = [_login(failing_login, f"other{n}@example.com", forwarded="198.51.100.20") for n in range(4)]
+    assert 429 not in shared
+
+
+def test_signups_behind_an_unconfigured_proxy_do_not_share_a_limit(hops, monkeypatch):
+    hops(0)
+    monkeypatch.setattr(signup_limiter, "_max_requests", 1)
+    monkeypatch.setattr(
+        supabase_auth, "sign_up", MagicMock(side_effect=supabase_auth.SupabaseAuthError(400, "User already registered"))
+    )
+    client = TestClient(app)
+
+    def signup(email: str) -> int:
+        return client.post(
+            "/api/v1/auth/signup",
+            json={"email": email, "password": "long-enough-password"},
+            headers={"X-Forwarded-For": "198.51.100.20"},
+        ).status_code
+
+    assert signup("alice@example.com") == 400
+    assert signup("alice@example.com") == 429
+    assert signup("bob@example.com") == 400

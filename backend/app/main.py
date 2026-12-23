@@ -44,6 +44,11 @@ async def lifespan(_: FastAPI):
             "address uvicorn takes from the visitor-supplied end of X-Forwarded-For. Set "
             "TRUSTED_PROXY_HOPS to the number of proxies in front of this API (see README)."
         )
+    elif config.TRUSTED_PROXY_HOPS == 0 and os.getenv("RENDER", "").strip().lower() == "true":
+        logger.warning(
+            "Running on Render with TRUSTED_PROXY_HOPS=0: every visitor arrives from Render's "
+            "proxy address. Login limits stay per account, but set TRUSTED_PROXY_HOPS (see README)."
+        )
     yield
 
 

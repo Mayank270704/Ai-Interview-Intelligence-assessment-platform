@@ -89,10 +89,23 @@ def client_key(request: Request) -> str:
     through the expected proxies, and the socket peer is used instead -- never an
     entry the visitor could have written.
     """
+    return client_identity(request)[0]
+
+
+def client_identity(request: Request) -> tuple[str, bool]:
+    """(key, distinct): the caller's key, and whether it can be relied on to be theirs alone.
+
+    It cannot when the request arrived through a proxy this API was not told about
+    (TRUSTED_PROXY_HOPS = 0 but an X-Forwarded-For header is present): the socket
+    peer is then the proxy, shared by every visitor. Limits keyed on the visitor
+    alone must not apply to such a key, or all visitors would share one limit.
+    """
     hops = config.TRUSTED_PROXY_HOPS
+    client = request.client
+    peer = client.host if client else "unknown"
     if hops > 0:
         entries = forwarded_for(request)
         if len(entries) >= hops and _is_ip(entries[-hops]):
-            return entries[-hops]
-    client = request.client
-    return client.host if client else "unknown"
+            return entries[-hops], True
+        return peer, True
+    return peer, not forwarded_for(request)

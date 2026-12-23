@@ -28,13 +28,13 @@ def reset_auth_rate_limits():
     test client shares one address, so without this a test's attempts would
     count against an unrelated later test.
     """
-    from app.api.v1.auth import login_limiter, signup_limiter
+    from app.api.v1.auth import ALL_LIMITERS
 
-    login_limiter.reset()
-    signup_limiter.reset()
+    for limiter in ALL_LIMITERS:
+        limiter.reset()
     yield
-    login_limiter.reset()
-    signup_limiter.reset()
+    for limiter in ALL_LIMITERS:
+        limiter.reset()
 
 
 @pytest.fixture(autouse=True)

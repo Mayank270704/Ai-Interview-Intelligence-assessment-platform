@@ -4,7 +4,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app.core.rate_limit import RateLimiter, client_key
+from app.core.rate_limit import RateLimiter, client_identity
 from app.core.security import get_current_user
 from app.db import supabase_auth
 from app.db.supabase_auth import AuthenticatedUser, SupabaseAuthError
@@ -21,9 +21,24 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 # Credential endpoints are the brute-force surface, so they carry their own
-# per-client limits (see app.core.rate_limit for this limiter's scope).
+# limits (see app.core.rate_limit for this limiter's scope).
+#
+# Login attempts are keyed on the visitor *and* the account, so two people never
+# share a limit even when the visitor key turns out to be a shared proxy address,
+# and a faked X-Forwarded-For buys nothing (the visitor key never comes from the
+# visitor's part of the header). Two wider limits back it up: per account from any
+# visitor (distributed guessing of one password), and per visitor across accounts
+# (one visitor trying many accounts) -- the latter only when the visitor key is
+# known to be theirs alone.
 login_limiter = RateLimiter(max_requests=10, window_seconds=300)
+login_account_limiter = RateLimiter(max_requests=30, window_seconds=900)
+login_visitor_limiter = RateLimiter(max_requests=50, window_seconds=300)
 signup_limiter = RateLimiter(max_requests=5, window_seconds=900)
+ALL_LIMITERS = (login_limiter, login_account_limiter, login_visitor_limiter, signup_limiter)
+
+
+def _account(email: str) -> str:
+    return email.strip().lower()
 
 
 def _map_auth_error(exc: SupabaseAuthError) -> HTTPException:
@@ -45,7 +60,10 @@ def _map_auth_error(exc: SupabaseAuthError) -> HTTPException:
 
 @router.post("/signup", response_model=SignUpResponse)
 def signup(request: SignUpRequest, http_request: Request) -> SignUpResponse:
-    signup_limiter.check(client_key(http_request))
+    visitor, distinct = client_identity(http_request)
+    # Behind an unconfigured proxy the visitor key is shared, so it is narrowed to
+    # the address being signed up rather than limiting every visitor together.
+    signup_limiter.check(visitor if distinct else f"{visitor}|{_account(request.email)}")
 
     try:
         result = supabase_auth.sign_up(request.email, request.password)
@@ -71,7 +89,12 @@ def signup(request: SignUpRequest, http_request: Request) -> SignUpResponse:
 
 @router.post("/login", response_model=AuthSessionResponse)
 def login(request: LoginRequest, http_request: Request) -> AuthSessionResponse:
-    login_limiter.check(client_key(http_request))
+    visitor, distinct = client_identity(http_request)
+    account = _account(request.email)
+    login_limiter.check(f"{visitor}|{account}")
+    login_account_limiter.check(account)
+    if distinct:
+        login_visitor_limiter.check(visitor)
 
     try:
         session = supabase_auth.sign_in(request.email, request.password)

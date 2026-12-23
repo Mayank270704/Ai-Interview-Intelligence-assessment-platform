@@ -117,6 +117,16 @@ and the leftmost `X-Forwarded-For` entry is whatever the visitor sent, so trusti
 it would let anyone reset their limit with a faked header. (Render's Python
 runtime sets `FORWARDED_ALLOW_IPS=*`, which makes uvicorn do exactly that.)
 
+Login attempts are therefore limited per visitor *and* account (10 per 5 minutes),
+per account from any visitor (30 per 15 minutes) and per visitor across accounts (50
+per 5 minutes). The first two never let two people share a limit, even if the visitor
+key is a proxy's address, and a faked `X-Forwarded-For` does not reset them. The
+third, and the per-visitor signup limit, need a visitor key that is really the
+visitor's: when a request arrives through a proxy the API was not told about
+(`TRUSTED_PROXY_HOPS=0` with an `X-Forwarded-For` header), the per-visitor login limit
+is skipped and signups are limited per visitor and address instead. On Render, startup
+warns while `TRUSTED_PROXY_HOPS` is 0.
+
 `TRUSTED_PROXY_HOPS` tells the API how many proxies append to `X-Forwarded-For`;
 it keys on the entry that many places from the right. Render does not document
 its header layout, so set it from evidence:
