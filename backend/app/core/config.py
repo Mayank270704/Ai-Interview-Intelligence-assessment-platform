@@ -6,6 +6,16 @@ load_dotenv()
 
 APP_NAME = os.getenv("APP_NAME", "AI Interview Intelligence API")
 
+# "development" or "test" turns on the interactive API docs (/docs, /redoc and
+# /openapi.json). Anything else, including no value, is treated as production, so
+# a deployment that never sets it does not publish its API description.
+def _api_docs_enabled(app_env: str | None) -> bool:
+    return (app_env or "production").strip().lower() in {"development", "test"}
+
+
+APP_ENV = os.getenv("APP_ENV", "production").strip().lower()
+API_DOCS_ENABLED = _api_docs_enabled(APP_ENV)
+
 # LLM Configuration
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "gemini").lower()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")

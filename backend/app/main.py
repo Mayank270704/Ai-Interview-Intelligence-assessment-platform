@@ -61,7 +61,21 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title=APP_NAME, version="0.1.0", lifespan=lifespan)
+def create_app() -> FastAPI:
+    """The API docs and its machine-readable description are served only when
+    config.API_DOCS_ENABLED; in production all three routes return 404."""
+    docs = config.API_DOCS_ENABLED
+    return FastAPI(
+        title=APP_NAME,
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
+    )
+
+
+app = create_app()
 # Added before CORS, so it runs inside it: a 413 still carries the CORS headers the
 # browser needs to read the message.
 app.add_middleware(

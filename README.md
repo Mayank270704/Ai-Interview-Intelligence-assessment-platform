@@ -98,6 +98,7 @@ rows marked optional have working defaults:
 | `GEMINI_MODEL` | must name a model your key can currently reach — a retired model name answers every request with `404` |
 | `GEMINI_STT_MODEL` | optional. The speech-to-text model for voice and video answers; defaults to `gemini-3.5-transcribe` (Google's dedicated transcription model, called through the Interactions API) when unset or blank. Independent of `GEMINI_MODEL`, which every other LLM call keeps using |
 | `GEMINI_TTS_MODEL` | optional. The text-to-speech (audio-output) model for spoken questions; defaults to `gemini-2.5-flash-preview-tts` when unset or blank |
+| `APP_ENV` | optional. `development` or `test` serves the interactive API docs at `/docs`, `/redoc` and `/openapi.json`. Any other value, or none, counts as production, and those three routes answer `404` |
 
 Speech-to-text and text-to-speech are configured and built independently. A route
 answers `503` only when a provider *it needs* is misconfigured (no `GEMINI_API_KEY`,
