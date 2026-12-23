@@ -35,3 +35,10 @@ class GeneratedQuestion(BaseModel):
             "interview from its decision, never by the model; only these claims count as tested."
         ),
     )
+    named_claim_ids: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Stable ids of other resume claims the question's own text names directly. Set by "
+            "the interview, never by the model; these count as asked too."
+        ),
+    )

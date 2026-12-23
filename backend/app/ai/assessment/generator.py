@@ -286,6 +286,8 @@ Do NOT:
 - List a concept as a weakness when the candidate demonstrated it or it was
   "{RECOVERED_PHRASE}". Describe a recovered concept as "{RECOVERED_PHRASE}".
 - Mention any resume claim that is not listed above: it was never asked about directly.
+- Say or imply that "all" of the candidate's resume claims were checked: only the claims
+  listed above were asked about.
 - Invent strengths, weaknesses, or claims not supported by the evidence above.
 - Describe your own reasoning process or how you reached these conclusions.
 - Repeat the raw numeric scores as your summary; write about what the candidate showed.

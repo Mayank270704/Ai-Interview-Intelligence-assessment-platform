@@ -177,13 +177,13 @@ class KnowledgeStateTracker:
         resume_claims: list[Claim],
         answer_analysis: AnswerAnalysis,
         accumulated: list[ClaimVerification],
-        asked_claim_id: str | None = None,
+        asked_claim_ids: list[str] | None = None,
         dont_know: bool = False,
     ) -> list[ClaimVerification]:
         """Verify the claims this answer touches and merge them into earlier verifications.
 
-        The claim the question asked about directly is always verified, even when the
-        answer never names it; any other claim is recorded only when the answer
+        The claims the question asked about directly are always verified, even when the
+        answer never names them; any other claim is recorded only when the answer
         refers to it, and stays untested.
         """
         verifications = [entry.model_copy(deep=True) for entry in accumulated]
@@ -192,9 +192,10 @@ class KnowledgeStateTracker:
         }
 
         claims = self._claims_referenced_by_answer(resume_claims, answer_analysis)
-        asked = next((claim for claim in resume_claims if asked_claim_id and claim.identity == asked_claim_id), None)
-        if asked is not None and all(claim.identity != asked.identity for claim in claims):
-            claims.append(asked)
+        asked_ids = set(asked_claim_ids or [])
+        for claim in resume_claims:
+            if claim.identity in asked_ids and all(other.identity != claim.identity for other in claims):
+                claims.append(claim)
 
         for claim in claims:
             key = claim.identity
@@ -203,7 +204,7 @@ class KnowledgeStateTracker:
                 claim,
                 answer_analysis=answer_analysis,
                 previous_verification=verifications[index] if index is not None else None,
-                asked=asked is not None and claim.identity == asked.identity,
+                asked=claim.identity in asked_ids,
                 dont_know=dont_know,
             )
             if index is None:
@@ -239,13 +240,15 @@ class KnowledgeStateTracker:
         resume_claims: list[Claim] | None = None,
         asked_claim_id: str | None = None,
         dont_know: bool = False,
+        asked_claim_ids: list[str] | None = None,
     ) -> CandidateKnowledgeState:
         """Merge the evidence from this answer into the knowledge state accumulated so far.
 
-        asked_claim_id names the resume claim the question asked about directly, the
-        only claim this answer can test. dont_know marks an answer in which the
-        candidate said they don't know.
+        asked_claim_id (or several, asked_claim_ids) names the resume claims the question
+        asked about directly, the only claims this answer can test. dont_know marks an
+        answer in which the candidate said they don't know.
         """
+        asked = [*(asked_claim_ids or []), *([asked_claim_id] if asked_claim_id else [])]
         accumulated = list(current_state.concept_states) if current_state else []
         # The analyser already reuses tracked names; this keeps a respelled name from
         # opening a second entry for the same concept.
@@ -286,7 +289,7 @@ class KnowledgeStateTracker:
             resume_claims or [],
             answer_analysis,
             current_state.claim_verifications if current_state else [],
-            asked_claim_id=asked_claim_id,
+            asked_claim_ids=asked,
             dont_know=dont_know,
         )
 

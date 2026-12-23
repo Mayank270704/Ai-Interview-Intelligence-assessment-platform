@@ -262,3 +262,72 @@ def test_the_opening_question_is_a_project_claim():
     )
     assert turn_rules.opening_claim(profile) == CLAIMS[0]
     assert turn_rules.opening_claim(None) is None
+
+
+def test_a_new_topic_is_one_the_interview_has_not_already_talked_about():
+    asked = [GeneratedQuestion(question="q", target_concept="StudyBuddy RAG app", difficulty="easy",
+                               intent="INVESTIGATE_CLAIM", resume_claim_id=CLAIMS[0].identity)]
+    discussed = "I kept the chunks in a Python list and used LeafScan for photos."
+    assert turn_rules.next_topic(asked, _profile(), avoid_topic="StudyBuddy RAG app", discussed=discussed) == "SQL"
+    assert turn_rules.next_topic(asked, _profile(), avoid_topic="StudyBuddy RAG app") == "LeafScan"
+
+
+def test_prompts_keep_claims_honest():
+    import inspect
+
+    from app.ai.assessment.generator import FinalAssessmentGenerator
+    from app.ai.question_engine.generator import QuestionGenerator
+
+    assert "Ask about that one claim only" in inspect.getsource(QuestionGenerator)
+    assert 'imply that "all" of the candidate\'s resume claims were checked' in inspect.getsource(FinalAssessmentGenerator)
+
+
+# --- Claims the question names --------------------------------------------------
+
+
+def _named_profile() -> CandidateProfile:
+    profile = _profile()
+    profile.claims.append(_claim("Chunked 300 pages of PDF notes", "StudyBuddy RAG app"))
+    return profile
+
+
+def test_a_claim_the_question_names_directly_is_found():
+    profile = _named_profile()
+    question = "Walk me through how you chunked the 300 pages of PDF notes and why you used MiniLM."
+    named = turn_rules.claims_named_in(question, profile)
+    assert named == [profile.claims[-1].identity]
+
+
+def test_a_passing_mention_does_not_name_a_claim():
+    profile = _named_profile()
+    assert turn_rules.claims_named_in("How did you store the PDF files?", profile) == []
+    assert turn_rules.claims_named_in("Tell me about LeafScan.", profile) == []
+    assert turn_rules.claims_named_in("Anything at all.", None) == []
+
+
+def test_the_primary_claim_is_not_listed_twice():
+    profile = _named_profile()
+    primary = profile.claims[-1].identity
+    question = "How did you chunk the 300 pages of PDF notes?"
+    assert turn_rules.claims_named_in(question, profile, exclude=primary) == []
+
+
+def test_every_claim_a_question_names_counts_as_tested():
+    service = _service()
+    profile = service.candidate_profile
+    leaf = next(claim for claim in profile.claims if claim.claim_text.startswith("Trained a CNN"))
+
+    def naming_question(**kwargs):
+        return GeneratedQuestion(
+            question="You trained a CNN for leaf disease: how did you pick the layers?",
+            target_concept="CNN layers", difficulty=kwargs["difficulty"], intent="DEEPEN",
+        )
+
+    service.question_generator.generate_question = MagicMock(side_effect=naming_question)
+    question = service.submit_answer("Answer.")
+    assert question.resume_claim_id is None
+    assert question.named_claim_ids == [leaf.identity]
+
+    service.submit_answer("I picked three conv layers after trying two and four.")
+    tested = {claim.identity for claim in service.knowledge_state.claim_verifications if claim.tested}
+    assert leaf.identity in tested

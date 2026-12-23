@@ -141,7 +141,7 @@ class InterviewTurnService:
         except ValueError as exc:
             raise InterviewPipelineError(str(exc)) from exc
 
-        question = question.model_copy(update={"resume_claim_id": opening_decision.resume_claim_id})
+        question = self._with_claim_ids(question, opening_decision)
         self.brain.conversation_state.current_topic = question.target_concept
         self.current_question = question
         self.asked_questions.append(question)
@@ -198,7 +198,11 @@ class InterviewTurnService:
                 resume_claims=(
                     self.candidate_profile.claims if self.candidate_profile else None
                 ),
-                asked_claim_id=asked_question.resume_claim_id,
+                asked_claim_ids=[
+                    claim_id
+                    for claim_id in [asked_question.resume_claim_id, *asked_question.named_claim_ids]
+                    if claim_id
+                ],
                 dont_know=dont_know,
             )
 
@@ -266,10 +270,14 @@ class InterviewTurnService:
             retrieved_knowledge=retrieved_knowledge,
             early_career=self.early_career,
         )
-        # Only a question the decision aimed at a claim asks about it directly.
+        return decision, self._with_claim_ids(question, decision)
+
+    def _with_claim_ids(self, question: GeneratedQuestion, decision: InterviewDecision) -> GeneratedQuestion:
+        """The claims this question asks about directly: the one its decision aimed at, if
+        any, and any other the question's own text names."""
         claim_id = decision.resume_claim_id if decision.action == "INVESTIGATE_CLAIM" else None
-        question = question.model_copy(update={"resume_claim_id": claim_id})
-        return decision, question
+        named = turn_rules.claims_named_in(question.question, self.candidate_profile, exclude=claim_id)
+        return question.model_copy(update={"resume_claim_id": claim_id, "named_claim_ids": named})
 
     def _apply_turn_rules(
         self,
@@ -304,8 +312,16 @@ class InterviewTurnService:
 
         current = turn_rules.question_topic(asked_question, profile)
         claim = turn_rules.next_claim(asked, profile, avoid_topic=current)
+        discussed = " ".join(
+            f"{turn.get('question', '')} {turn.get('answer', '')}"
+            for turn in self.brain.conversation_state.conversation_turns
+        )
         topic = turn_rules.next_topic(
-            asked, profile, avoid_topic=current, explored=self.brain.conversation_state.explored_concepts
+            asked,
+            profile,
+            avoid_topic=current,
+            explored=self.brain.conversation_state.explored_concepts,
+            discussed=discussed,
         )
         # The brain's difficulty direction still applies; only the topic changes.
         direction = decision.difficulty_direction

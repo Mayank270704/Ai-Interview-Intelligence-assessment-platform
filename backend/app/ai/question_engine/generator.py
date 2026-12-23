@@ -234,6 +234,7 @@ without revealing the correct answer: ask the candidate to re-examine, justify, 
 INCREASE_DIFFICULTY: Move toward a more complex application, trade-off, architecture, or scenario.
 DECREASE_DIFFICULTY: Move toward a more fundamental aspect of the concept to establish a foundation.
 INVESTIGATE_CLAIM: Investigate the specific resume claim using the candidate's own resume evidence.
+Ask about that one claim only: do not fold other resume claims into the same question.
 EXPLORE_RELATED_CONCEPT: Move to a related or prerequisite concept.
 CHANGE_TOPIC: Transition naturally to the new competency or concept.
 CONCLUDE_TOPIC: Close out the topic with a final consolidating question.

@@ -17,6 +17,7 @@ project from the resume that has not come up.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from app.ai.knowledge_intelligence.concepts import concept_key
@@ -218,22 +219,61 @@ def next_topic(
     profile: CandidateProfile | None,
     avoid_topic: str,
     explored: set[str] | frozenset[str] = frozenset(),
+    discussed: str = "",
 ) -> str | None:
-    """A skill, technology or project from the resume that no question has been about."""
+    """A skill, technology or project from the resume that the interview hasn't covered.
+
+    A name already said in an earlier question or answer (discussed) is skipped, so
+    the new topic really is new.
+    """
     if profile is None:
         return None
     used = {concept_key(question.target_concept) for question in asked}
     used.update(concept_key(item) for item in explored)
     used.add(concept_key(avoid_topic))
+    said = f" {concept_key(discussed)} "
     names = [
         *(project.name for project in profile.projects),
         *(skill.name for skill in profile.skills),
         *(technology.name for technology in profile.technologies),
     ]
-    for name in names:
-        if name and name.strip() and concept_key(name) not in used:
-            return name.strip()
-    return None
+    fresh = [name.strip() for name in names if name and name.strip() and concept_key(name) not in used]
+    unsaid = [name for name in fresh if f" {concept_key(name)} " not in said]
+    return (unsaid or fresh or [None])[0]
+
+
+_STOP_WORDS = frozenset(
+    "the a an of on in for with and to from using used use built build my your our over by at as into "
+    "via was were is are it its this that their his her".split()
+)
+# Share of a claim's content words a question must contain to name the claim directly.
+NAMED_CLAIM_COVERAGE = 0.75
+
+
+def _content_words(text: str) -> set[str]:
+    """Words that carry meaning, cut to a common stem ("chunked", "chunking" -> "chunk")."""
+    words = re.findall(r"[a-z0-9]+", text.lower())
+    return {word[:5] for word in words if word not in _STOP_WORDS and (len(word) >= 3 or word.isdigit())}
+
+
+def claims_named_in(question: str, profile: CandidateProfile | None, exclude: str | None = None) -> list[str]:
+    """Ids of the resume claims a question's text asks about directly.
+
+    A claim counts when the question contains at least NAMED_CLAIM_COVERAGE of its
+    content words, and at least two of them: "how you chunked the 300 pages of PDF
+    notes" names "Chunked 300 pages of PDF notes".
+    """
+    if profile is None:
+        return []
+    asked = _content_words(question)
+    named = []
+    for claim in profile.claims:
+        words = _content_words(claim.claim_text)
+        if claim.identity == exclude or len(words) < 2:
+            continue
+        if len(words & asked) >= 2 and len(words & asked) / len(words) >= NAMED_CLAIM_COVERAGE:
+            named.append(claim.identity)
+    return named
 
 
 def opening_claim(profile: CandidateProfile | None) -> Claim | None:
