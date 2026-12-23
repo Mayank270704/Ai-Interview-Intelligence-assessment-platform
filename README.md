@@ -220,6 +220,13 @@ npm run dev
 
 The frontend runs on port 3000 and the API on port 8000.
 
+Every page is served with security headers (`frontend/src/security-headers.ts`): a
+Content-Security-Policy, `X-Content-Type-Options: nosniff`, a `Referrer-Policy`, a
+`Permissions-Policy` that allows the microphone and camera only on this site, and no
+framing (`frame-ancestors 'none'`). The policy lets pages call only the origin in
+`NEXT_PUBLIC_API_URL`, and it is read at build time. Set it before `npm run build`,
+or the deployed pages cannot reach the API.
+
 `/sample` is a public sample report for a fictional candidate, Jordan Example:
 five answers (strong, vague, wrong, corrected, deep). It needs no sign-in and
 makes no request. Its data, `frontend/src/app/sample/sample-interview.json`, is
