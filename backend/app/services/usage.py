@@ -25,7 +25,7 @@ import time as time_module
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Iterator
 from zoneinfo import ZoneInfo
 
@@ -38,20 +38,26 @@ from app.core.exceptions import AIBusy, AIFeaturesPaused, UsageLimitReached, Usa
 logger = logging.getLogger(__name__)
 
 SCOPE_GEMINI_CALLS = "gemini_calls"
-SCOPE_GEMINI_WINDOW = "gemini_window"
+# Per-second buckets of Gemini requests, summed over the last minute.
+SCOPE_GEMINI_SECOND = "gemini_second"
+# One row whose lock serialises the check-and-count of the per-minute limit.
+SCOPE_GEMINI_MINUTE_LOCK = "gemini_minute_lock"
 SCOPE_INTERVIEWS = "interviews"
 SCOPE_UPLOADS = "uploads"
+DAILY_SCOPES = (SCOPE_GEMINI_CALLS, SCOPE_INTERVIEWS, SCOPE_UPLOADS)
 SITE_WIDE = "all"
 GEMINI_QUOTA_ZONE = ZoneInfo("America/Los_Angeles")
 # Share of DAILY_GEMINI_CALLS after which no new upload or interview starts, so
 # that interviews already under way can still be answered and finished.
 NEW_WORK_SHARE = 0.8
 # How long one Gemini request may wait for room in the per-minute allowance
-# before it is refused as busy: long enough to ride out a burst of several
-# windows, short enough that the person waiting still gets an answer soon.
+# before it is refused as busy: short enough that the person waiting still gets
+# an answer (or a clear "busy") soon.
 BUSY_WAIT_SECONDS = 20.0
-# Old per-minute window rows are deleted once they are this many windows old.
-_WINDOWS_KEPT = 60
+# The per-minute limit counts requests made in the last 60 seconds.
+ROLLING_WINDOW_SECONDS = 60
+# Daily counter rows are deleted once they are more than this many days old.
+DAILY_ROWS_KEPT_DAYS = 7
 
 AI_PAUSED_MESSAGE = (
     "AI features are paused on this site right now. You can still open your past "
@@ -142,7 +148,25 @@ _REFUND_SQL = text(
 _READ_SQL = text(
     "SELECT count FROM usage_counters WHERE scope = :scope AND subject = :subject AND period = :period"
 )
-_PRUNE_WINDOWS_SQL = text("DELETE FROM usage_counters WHERE scope = :scope AND period < :before")
+_PRUNE_SQL = text("DELETE FROM usage_counters WHERE scope = :scope AND period < :before")
+# Taking this row's lock (an upsert locks the row until commit, in PostgreSQL; in
+# SQLite any write locks the database) makes concurrent per-minute checks run one
+# at a time, so two requests can never both see room for the last slot.
+_MINUTE_LOCK_SQL = text(
+    "INSERT INTO usage_counters (scope, subject, period, count, updated_at) "
+    "VALUES (:scope, :subject, 'lock', 0, CURRENT_TIMESTAMP) "
+    "ON CONFLICT (scope, subject, period) DO UPDATE SET updated_at = CURRENT_TIMESTAMP"
+)
+_RECENT_SQL = text(
+    "SELECT period, count FROM usage_counters "
+    "WHERE scope = :scope AND subject = :subject AND period >= :since ORDER BY period"
+)
+_BUMP_SQL = text(
+    "INSERT INTO usage_counters (scope, subject, period, count, updated_at) "
+    "VALUES (:scope, :subject, :period, 1, CURRENT_TIMESTAMP) "
+    "ON CONFLICT (scope, subject, period) DO UPDATE "
+    "SET count = usage_counters.count + 1, updated_at = CURRENT_TIMESTAMP"
+)
 
 
 def _take(scope: str, subject: str, limit: int, period: str) -> int | None:
@@ -154,7 +178,22 @@ def _take(scope: str, subject: str, limit: int, period: str) -> int | None:
             _RESERVE_SQL,
             {"scope": scope, "subject": subject, "period": period, "limit": limit},
         ).first()
-    return int(row[0]) if row is not None else None
+    count = int(row[0]) if row is not None else None
+    if count == 1 and scope in DAILY_SCOPES:
+        # The first use of a new day is a natural moment to clear out old days.
+        _prune_old_days(period)
+    return count
+
+
+def _prune_old_days(current_day: str) -> None:
+    """Delete daily rows more than DAILY_ROWS_KEPT_DAYS days old. Best effort."""
+    before = (date.fromisoformat(current_day) - timedelta(days=DAILY_ROWS_KEPT_DAYS)).isoformat()
+    try:
+        with _counter_transaction() as session:
+            for scope in DAILY_SCOPES:
+                session.execute(_PRUNE_SQL, {"scope": scope, "before": before})
+    except Exception as exc:  # noqa: BLE001 - old rows only cost space; the next day retries
+        logger.warning("Could not delete old usage rows (%s).", type(exc).__name__)
 
 
 def _read(scope: str, subject: str, period: str) -> int:
@@ -195,56 +234,64 @@ def ensure_ai_enabled() -> None:
 
 # --- Per-minute allowance -------------------------------------------------------
 #
-# The minute is split into short fixed windows, each allowed an equal share, so a
-# burst at the edge of one minute cannot double up with the start of the next:
-# with 12 a minute that is 2 per 10-second window, and no 60-second stretch can
-# hold more than limit + one window's share (14 here, inside Google's 15).
+# The limit is on the total in the last 60 seconds, so a burst (one answer needs
+# three calls) goes straight through while there is room. Requests are counted in
+# per-second buckets; a request in second b counts until second b + 61, i.e. for
+# more than a full minute, so no real 60-second stretch ever holds more than the
+# limit. The check and the count happen under one row lock, so simultaneous
+# requests are counted one at a time.
 
 
-def window_plan(per_minute: int) -> tuple[int, float]:
-    """(requests per window, window length in seconds) for a per-minute limit."""
-    per_window = max(1, per_minute // 6)
-    return per_window, 60.0 * per_window / per_minute
+def _second_period(second: int) -> str:
+    # Zero-padded so that string order is numeric order.
+    return f"s{second:012d}"
 
 
-def _window_period(index: int) -> str:
-    # Zero-padded so that string order is numeric order, for pruning.
-    return f"w{index:012d}"
+def _try_minute_slot(now: float, limit: int) -> float | None:
+    """Count one request if the last minute has room: None, or seconds until it will."""
+    second = int(now)
+    since = second - ROLLING_WINDOW_SECONDS
+    keys = {"scope": SCOPE_GEMINI_SECOND, "subject": SITE_WIDE}
+    with _counter_transaction() as session:
+        session.execute(_MINUTE_LOCK_SQL, {"scope": SCOPE_GEMINI_MINUTE_LOCK, "subject": SITE_WIDE})
+        session.execute(_PRUNE_SQL, {"scope": SCOPE_GEMINI_SECOND, "before": _second_period(since)})
+        buckets = session.execute(_RECENT_SQL, {**keys, "since": _second_period(since)}).all()
+        used = sum(int(count) for _, count in buckets)
+        if used < limit:
+            session.execute(_BUMP_SQL, {**keys, "period": _second_period(second)})
+            return None
+
+    # Full: room opens when enough of the oldest buckets have aged out.
+    to_free = used - limit + 1
+    freed = 0
+    for period, count in buckets:
+        freed += int(count)
+        if freed >= to_free:
+            opens_at = int(period[1:]) + ROLLING_WINDOW_SECONDS + 1
+            return max(opens_at - now, 0.05)
+    return 1.0  # not reachable while the buckets add up; retry shortly regardless
 
 
 def _take_minute_slot(description: str) -> None:
-    per_window, window_seconds = window_plan(config.GEMINI_CALLS_PER_MINUTE)
+    limit = config.GEMINI_CALLS_PER_MINUTE
     waited = 0.0
     while True:
         now = _clock()
-        index = int(now // window_seconds)
         try:
-            count = _take(SCOPE_GEMINI_WINDOW, SITE_WIDE, per_window, _window_period(index))
-            if count == 1:
-                # The first request of a window clears out old windows.
-                with _counter_transaction() as session:
-                    session.execute(
-                        _PRUNE_WINDOWS_SQL,
-                        {"scope": SCOPE_GEMINI_WINDOW, "before": _window_period(index - _WINDOWS_KEPT)},
-                    )
+            wait = _try_minute_slot(now, limit)
         except Exception as exc:
             logger.error("Usage counter unavailable; refusing %s (%s).", description, type(exc).__name__)
             raise UsageUnavailable(UNAVAILABLE_MESSAGE) from exc
-        if count is not None:
+        if wait is None:
             if waited:
                 logger.info("%s waited %.1fs for the per-minute Gemini allowance.", description, waited)
             return
 
-        window_end = (index + 1) * window_seconds
-        # A little jitter so that requests queued on the same window do not all
-        # retry in the same instant.
-        pause = max(window_end - now, 0.05) + random.uniform(0.0, 0.4)
+        # A little jitter so that queued requests do not all retry in the same instant.
+        pause = wait + random.uniform(0.0, 0.4)
         if waited + pause > BUSY_WAIT_SECONDS:
             logger.warning("Per-minute Gemini allowance full; refusing %s as busy.", description)
-            raise AIBusy(
-                AI_BUSY_MESSAGE,
-                reset_at=datetime.fromtimestamp(window_end, tz=timezone.utc),
-            )
+            raise AIBusy(AI_BUSY_MESSAGE, reset_at=datetime.fromtimestamp(now + wait, tz=timezone.utc))
         _sleep(pause)
         waited += pause
 

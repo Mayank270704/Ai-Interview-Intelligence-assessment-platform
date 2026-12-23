@@ -241,41 +241,83 @@ def test_new_work_closes_at_80_percent_but_running_interviews_continue(monkeypat
         usage.reserve_gemini_call("call")
 
 
-# --- per-minute allowance ---------------------------------------------------------
+# --- per-minute allowance (last 60 seconds) --------------------------------------
 
 
-def test_window_plan_keeps_any_minute_under_googles_limit():
-    assert usage.window_plan(12) == (2, 10.0)
-    per_window, seconds = usage.window_plan(5)
-    assert per_window == 1 and seconds == pytest.approx(12.0)
-
-
-def test_a_full_window_waits_for_the_next_one_instead_of_failing(monkeypatch, clock):
+def test_one_answers_three_calls_never_wait_when_nobody_else_is_active(monkeypatch, clock):
     monkeypatch.setattr(config, "GEMINI_CALLS_PER_MINUTE", 12)
-    usage.reserve_gemini_call("one")
-    usage.reserve_gemini_call("two")
+    for step in ("analysis", "decision", "next question"):
+        usage.reserve_gemini_call(step)
     assert clock.slept == []
 
-    usage.reserve_gemini_call("three")  # the 10-second window is full: wait for the next
-    assert len(clock.slept) == 1
-    assert clock.now >= _utc("2026-12-23T12:00:10").timestamp()
+
+def test_a_burst_up_to_the_limit_goes_straight_through(monkeypatch, clock):
+    monkeypatch.setattr(config, "GEMINI_CALLS_PER_MINUTE", 12)
+    for _ in range(12):
+        usage.reserve_gemini_call("burst")
+    assert clock.slept == []
 
 
-def test_no_rolling_minute_exceeds_the_limit_plus_one_window(monkeypatch, clock):
+def test_a_full_minute_waits_for_room_instead_of_failing(monkeypatch, clock):
+    monkeypatch.setattr(config, "GEMINI_CALLS_PER_MINUTE", 3)
+    monkeypatch.setattr(usage, "BUSY_WAIT_SECONDS", 120.0)
+    start = clock.now
+    for _ in range(3):
+        usage.reserve_gemini_call("burst")
+
+    usage.reserve_gemini_call("fourth")  # waits until the first three are over a minute old
+
+    assert len(clock.slept) >= 1
+    assert clock.now - start > 60
+
+
+def test_no_60_seconds_ever_exceed_the_limit(monkeypatch, clock):
     monkeypatch.setattr(config, "GEMINI_CALLS_PER_MINUTE", 12)
     monkeypatch.setattr(usage, "BUSY_WAIT_SECONDS", 3600.0)
     sent_at: list[float] = []
-    for _ in range(40):
-        usage.reserve_gemini_call("burst")
+    for index in range(60):
+        usage.reserve_gemini_call("steady stream")
         sent_at.append(clock.now)
+        clock.now += 0.7 if index % 3 else 2.3  # answers arriving in bursts of three
 
     busiest = max(sum(1 for t in sent_at if start <= t < start + 60) for start in sent_at)
-    assert busiest <= 14  # Google's free tier allows about 15
+    assert busiest <= 12
 
 
-def test_a_queue_that_stays_full_is_refused_as_busy(monkeypatch, clock):
-    monkeypatch.setattr(config, "GEMINI_CALLS_PER_MINUTE", 12)
-    monkeypatch.setattr(usage, "BUSY_WAIT_SECONDS", 1.0)
+def test_simultaneous_requests_never_exceed_the_per_minute_limit(tmp_path, monkeypatch):
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'minute.db'}", connect_args={"timeout": 30, "check_same_thread": False}
+    )
+    UsageCounter.__table__.create(engine)
+    usage.use_session_factory(sessionmaker(bind=engine, expire_on_commit=False))
+    monkeypatch.setattr(config, "GEMINI_CALLS_PER_MINUTE", 5)
+    monkeypatch.setattr(usage, "BUSY_WAIT_SECONDS", 0.0)
+
+    results: list[str] = []
+    start = threading.Barrier(20)
+
+    def attempt() -> None:
+        start.wait()
+        try:
+            usage.reserve_gemini_call("race")
+            results.append("sent")
+        except AIBusy:
+            results.append("busy")
+
+    threads = [threading.Thread(target=attempt) for _ in range(20)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    engine.dispose()
+
+    assert results.count("sent") == 5
+    assert results.count("busy") == 15
+
+
+def test_a_minute_that_stays_full_is_refused_as_busy(monkeypatch, clock):
+    monkeypatch.setattr(config, "GEMINI_CALLS_PER_MINUTE", 2)
+    monkeypatch.setattr(usage, "BUSY_WAIT_SECONDS", 5.0)
     usage.reserve_gemini_call("one")
     usage.reserve_gemini_call("two")
 
@@ -283,17 +325,31 @@ def test_a_queue_that_stays_full_is_refused_as_busy(monkeypatch, clock):
         usage.reserve_gemini_call("three")
     assert busy.value.code == "ai_busy"
     assert busy.value.message.startswith("Lots of people are interviewing right now")
-    assert busy.value.reset_at == _utc("2026-12-23T12:00:10")
+    # Room opens when the first requests are more than a minute old.
+    assert busy.value.reset_at == _utc("2026-12-23T12:01:01")
     # Nothing was counted against the day for the request that never went out.
     assert usage._read(usage.SCOPE_GEMINI_CALLS, usage.SITE_WIDE, usage.gemini_day()) == 2
 
 
-def test_old_minute_windows_are_pruned(monkeypatch, clock, usage_counters):
-    monkeypatch.setattr(config, "GEMINI_CALLS_PER_MINUTE", 12)
+def test_per_second_rows_older_than_a_minute_are_deleted(monkeypatch, clock, usage_counters):
     usage.reserve_gemini_call("early")
-    clock.now += 3600  # an hour later
+    clock.now += 3600
     usage.reserve_gemini_call("late")
 
     with usage_counters() as session:
-        windows = session.query(UsageCounter).filter_by(scope=usage.SCOPE_GEMINI_WINDOW).count()
-    assert windows == 1
+        seconds = session.query(UsageCounter).filter_by(scope=usage.SCOPE_GEMINI_SECOND).count()
+    assert seconds == 1
+
+
+def test_daily_rows_older_than_7_days_are_deleted(monkeypatch, clock, usage_counters):
+    usage.reserve_interview("user-a")  # 2026-12-23
+    clock.now = _utc("2026-12-30T12:00:00").timestamp()
+    usage.reserve_upload("user-a")  # 7 days later: the 23rd is kept
+    clock.now = _utc("2026-12-31T12:00:00").timestamp()
+    usage.reserve_upload("user-b")  # 8 days later: the 23rd is deleted
+
+    with usage_counters() as session:
+        days = sorted(
+            {row.period for row in session.query(UsageCounter).filter(UsageCounter.scope.in_(usage.DAILY_SCOPES))}
+        )
+    assert days == ["2026-12-30", "2026-12-31"]

@@ -145,7 +145,7 @@ requests cannot both take the last unit.
 | `DAILY_UPLOADS_PER_USER` | `5` | Resume uploads per user per UTC day. |
 | `MAX_ANSWERS_PER_INTERVIEW` | `10` | Answers one interview accepts. |
 | `DAILY_GEMINI_CALLS` | `400` | Gemini requests per day across all users, every attempt and retry counted. The day ends at midnight Pacific time, when Google resets its quota. At 80% no new upload or interview starts, so interviews in progress can finish. |
-| `GEMINI_CALLS_PER_MINUTE` | `12` | Gemini requests per minute across all users. The minute is split into short windows, so no 60 seconds exceed this by more than one window's share (14 at the default). A request that finds them full waits up to 20 seconds; the browser then retries by itself and shows "Lots of people are interviewing right now". |
+| `GEMINI_CALLS_PER_MINUTE` | `12` | Gemini requests in any 60 seconds, across all users. Bursts go straight through while there is room (one answer makes three calls). A request that finds the last minute full waits up to 20 seconds for room; the browser then retries by itself and shows "Lots of people are interviewing right now". |
 
 A refused request gets `429` (a limit) or `503` (AI paused, or the counter could not
 be read) with `{"detail", "code", "reset_at"}`; `reset_at` is a UTC instant that the
@@ -153,7 +153,8 @@ frontend shows in the visitor's local time. If the counter cannot be read, the G
 call is refused rather than run unmetered. A count is handed back only when the
 failure was on our side (storage, database, Gemini unreachable); an unreadable PDF,
 or one Gemini refuses on content grounds, stays counted. Deleting data never hands
-counts back.
+counts back. Daily counter rows are deleted after 7 days, per-second rows after a
+minute.
 
 ### Frontend
 
