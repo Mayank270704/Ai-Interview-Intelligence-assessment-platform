@@ -304,9 +304,14 @@ def test_remove_pdf_raises_when_deletion_is_not_confirmed(configured_storage, mo
 
 
 def test_remove_pdf_raises_when_storage_is_not_configured(monkeypatch):
-    monkeypatch.setattr(resume_storage, "SUPABASE_URL", None)
+    # The API tests run as a configured deployment (conftest.py); this one opts out,
+    # as the upload refusal test does, instead of relying on the developer's .env.
+    monkeypatch.setattr(resume_storage, "is_configured", lambda: False)
+    delete = MagicMock()
+    monkeypatch.setattr(httpx, "delete", delete)
     with pytest.raises(resume_storage.StorageDeleteError):
         resume_storage.remove_resume_pdf("c/r.pdf")
+    delete.assert_not_called()
 
 
 def test_list_includes_experience_and_a_suggested_difficulty(signed_in, api_session):

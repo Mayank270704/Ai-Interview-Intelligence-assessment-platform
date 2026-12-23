@@ -81,6 +81,19 @@ def test_delete_is_a_noop_when_storage_is_not_configured(monkeypatch):
     assert storage.delete_resume_pdf("candidate/resume.pdf") is False
 
 
+@pytest.mark.parametrize("url, key", [(None, None), (None, "service-role-key"), ("https://project.supabase.co", None)])
+def test_remove_raises_when_storage_is_not_configured(monkeypatch, url, key):
+    """Without both credentials no request is sent: a user's deletion is refused, not half done."""
+    monkeypatch.setattr(storage, "SUPABASE_URL", url)
+    monkeypatch.setattr(storage, "SUPABASE_SERVICE_ROLE_KEY", key)
+    delete = MagicMock()
+    monkeypatch.setattr(httpx, "delete", delete)
+
+    with pytest.raises(storage.StorageDeleteError):
+        storage.remove_resume_pdf("candidate/resume.pdf")
+    delete.assert_not_called()
+
+
 def test_delete_targets_the_object_path_in_the_private_bucket(monkeypatch):
     monkeypatch.setattr(storage, "SUPABASE_URL", "https://project.supabase.co")
     monkeypatch.setattr(storage, "SUPABASE_SERVICE_ROLE_KEY", "service-role-key")
