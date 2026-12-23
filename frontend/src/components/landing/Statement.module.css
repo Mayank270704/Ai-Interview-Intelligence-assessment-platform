@@ -1,0 +1,113 @@
+/* "Not another question bank.": four verbs as pressable pills, and the line
+   below that changes with the selected one. The landing variables (--lp-grad,
+   --lp-ink and so on) come from the .lp wrapper. Selectors are doubled with
+   .statement where landing.css has a more specific rule (.lp p, .lp button). */
+
+.verbs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 14px;
+  margin-top: 38px;
+}
+
+.verb {
+  min-width: 44px;
+  min-height: 48px;
+  margin: 0;
+  padding: 11px 22px;
+  font-family: var(--lp-display);
+  font-size: clamp(0.94rem, 1.7vw, 1.18rem);
+  font-weight: 650;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  color: var(--lp-ink);
+  /* The fill sits under a transparent border, so selecting a pill never
+     changes its size. */
+  background: #fff padding-box;
+  border: 1px solid rgba(59, 130, 246, 0.32);
+  border-radius: 999px;
+  box-shadow: 0 8px 24px -14px rgba(59, 130, 246, 0.7);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  /* Selection is instant; only the entrance fades, staggered per pill. */
+  transition: opacity 0.6s ease calc(var(--i, 0) * 130ms),
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i, 0) * 130ms),
+    border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* With scripts on, the pills wait until the section scrolls into view. */
+:global(.lp-js) .verbs:not(.visible) .verb {
+  opacity: 0;
+  transform: translateY(12px) scale(0.97);
+}
+
+@media (hover: hover) {
+  .verb:hover {
+    border-color: rgba(59, 130, 246, 0.6);
+    box-shadow: 0 10px 26px -12px rgba(59, 130, 246, 0.75);
+  }
+}
+
+.verb[aria-pressed="true"] {
+  color: #fff;
+  /* A deeper cyan-blue-violet than --lp-grad, so white text passes WCAG AA
+     (at least 4.5:1) across the whole pill. */
+  background: linear-gradient(100deg, #0e7490, #2563eb 48%, #7c3aed) border-box;
+  border-color: transparent;
+  box-shadow: 0 12px 28px -12px rgba(99, 102, 241, 0.85);
+  text-shadow: 0 1px 2px rgba(8, 11, 20, 0.32);
+}
+
+.statement .verb:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 3px;
+  border-radius: 999px;
+}
+
+/* Every line sits in the same grid cell, so the space is always as tall as
+   the longest one and the page never jumps when the selection changes. */
+.lines {
+  display: grid;
+  max-width: 780px;
+  margin: 30px auto 0;
+  font-size: clamp(1.08rem, 1.7vw, 1.3rem);
+}
+
+.statement .line {
+  grid-area: 1 / 1;
+  align-self: center;
+  margin: 0;
+  font-family: var(--lp-display);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.45;
+  text-wrap: balance;
+  color: var(--lp-ink-2);
+  visibility: hidden;
+}
+
+.statement .line[data-shown="true"] {
+  visibility: visible;
+}
+
+.statement .closing {
+  margin: 26px auto 0;
+  text-align: center;
+}
+
+@media (max-width: 699.98px) {
+  .verbs { gap: 10px; margin-top: 32px; }
+  .verb { padding: 11px 18px; }
+  .lines { margin-top: 26px; }
+  .statement .closing { margin-top: 22px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .verb { transition: none; }
+  :global(.lp-js) .verbs:not(.visible) .verb {
+    opacity: 1;
+    transform: none;
+  }
+}
