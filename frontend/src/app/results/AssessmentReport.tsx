@@ -95,65 +95,8 @@ export function AssessmentReport({
             </span>
           </p>
         )}
-
-        <dl className={styles.definitions}>
-          {DIMENSIONS.map((dimension) => (
-            <div key={dimension.key}>
-              <dt>{dimension.label}</dt>
-              <dd>
-                {dimension.measures}
-                {dimension.key === "resume_claim_accuracy" && !claimAssessed && " Not assessed in this interview."}
-              </dd>
-            </div>
-          ))}
-        </dl>
       </section>
 
-      <details className={styles.method} ref={methodRef}>
-        <summary>How these scores are calculated</summary>
-        <ol>
-          <li>
-            The AI interviewer judged each of your answers, labelling how technically correct, how deep, how
-            well reasoned, how complete and how relevant it was.
-          </li>
-          <li>
-            Fixed rules turn each label into points. For technical correctness:{" "}
-            {EXAMPLE_LABEL_POINTS.map(([label, points]) => `${label} ${points}`).join(", ")}. An answer whose
-            correctness couldn&apos;t be judged counts as partial.
-          </li>
-          <li>
-            Each answer counts in proportion to how confidently it could be judged: weight{" "}
-            {CONFIDENCE_WEIGHTS.map(([level, weight]) => `${weight} for ${level}`).join(", ")}. A fixed rule
-            sets it from the passages the analysis quoted, counting each once, including those noted under each
-            concept. An answer clearly judged correct or incorrect, with at least one quoted passage, counts in
-            full, however short it was; a partly correct one needs three. Answers that couldn&apos;t be judged
-            confidently count for less. An answer never counts for less because it was wrong. Each dimension score is that weighted average across your evaluated
-            answers.
-          </li>
-          <li>
-            Resume claim accuracy is scored from the AI interviewer&apos;s judgement of each resume claim it
-            checked, not from individual answers. Only a statement that conflicts with a claim contradicts it; a
-            vague or off-topic answer leaves it not verified. If one of your answers contradicted a claim and a
-            later answer supported it, the claim is marked &ldquo;Supported after correction&rdquo; and scores at
-            most {CORRECTED_CLAIM_CAP}. A contradicted claim that was never corrected keeps its low score. Support
-            has to be shown: an answer that agrees with a claim without saying anything that backs it leaves the
-            claim not verified. A claim that came up but was never tested is marked &ldquo;Not tested&rdquo; and
-            counts as uncertain. When no claims were checked it isn&apos;t scored.
-          </li>
-          <li>
-            The overall score is the plain average of the {averaged} dimension scores
-            {claimAssessed ? ", including resume claim accuracy" : ""}.
-          </li>
-        </ol>
-        <p>
-          The judgements in steps 1 and 4 come from the AI model; turning them into scores is fixed
-          arithmetic, so the same judgements always give the same scores. Strengths, areas to improve and the
-          summary use the latest state of each concept: one you got wrong and then answered correctly is
-          described as &ldquo;recovered after a follow-up&rdquo;, never as an area to improve.
-          {unevaluated > 0 &&
-            ` ${plural(unevaluated, "of your answers has", "of your answers have")} no evaluation, so ${unevaluated === 1 ? "it isn't" : "they aren't"} counted.`}
-        </p>
-      </details>
 
       <section className={styles.subsection} aria-labelledby="narrative-heading">
         <h3 id="narrative-heading">What the assessment says</h3>
@@ -192,6 +135,69 @@ export function AssessmentReport({
             )}
           </div>
         </div>
+      </section>
+
+      {/* Reference material: in print it starts a new page, so the first page is the
+          whole summary (overall, dimensions, narrative, strengths, areas to improve). */}
+      <section className={`${styles.subsection} ${styles.details}`} aria-labelledby="measures-heading">
+        <h3 id="measures-heading">What each score measures</h3>
+        <dl className={styles.definitions}>
+          {DIMENSIONS.map((dimension) => (
+            <div key={dimension.key}>
+              <dt>{dimension.label}</dt>
+              <dd>
+                {dimension.measures}
+                {dimension.key === "resume_claim_accuracy" && !claimAssessed && " Not assessed in this interview."}
+              </dd>
+            </div>
+          ))}
+        </dl>
+
+        <details className={styles.method} ref={methodRef}>
+          <summary>How these scores are calculated</summary>
+          <ol>
+            <li>
+              The AI interviewer judged each of your answers, labelling how technically correct, how deep, how
+              well reasoned, how complete and how relevant it was.
+            </li>
+            <li>
+              Fixed rules turn each label into points. For technical correctness:{" "}
+              {EXAMPLE_LABEL_POINTS.map(([label, points]) => `${label} ${points}`).join(", ")}. An answer whose
+              correctness couldn&apos;t be judged counts as partial.
+            </li>
+            <li>
+              Each answer counts in proportion to how confidently it could be judged: weight{" "}
+              {CONFIDENCE_WEIGHTS.map(([level, weight]) => `${weight} for ${level}`).join(", ")}. A fixed rule
+              sets it from the passages the analysis quoted, counting each once, including those noted under each
+              concept. An answer clearly judged correct or incorrect, with at least one quoted passage, counts in
+              full, however short it was; a partly correct one needs three. Answers that couldn&apos;t be judged
+              confidently count for less. An answer never counts for less because it was wrong. Each dimension score is that weighted average across your evaluated
+              answers.
+            </li>
+            <li>
+              Resume claim accuracy is scored from the AI interviewer&apos;s judgement of each resume claim it
+              checked, not from individual answers. Only a statement that conflicts with a claim contradicts it; a
+              vague or off-topic answer leaves it not verified. If one of your answers contradicted a claim and a
+              later answer supported it, the claim is marked &ldquo;Supported after correction&rdquo; and scores at
+              most {CORRECTED_CLAIM_CAP}. A contradicted claim that was never corrected keeps its low score. Support
+              has to be shown: an answer that agrees with a claim without saying anything that backs it leaves the
+              claim not verified. A claim that came up but was never tested is marked &ldquo;Not tested&rdquo; and
+              counts as uncertain. When no claims were checked it isn&apos;t scored.
+            </li>
+            <li>
+              The overall score is the plain average of the {averaged} dimension scores
+              {claimAssessed ? ", including resume claim accuracy" : ""}.
+            </li>
+          </ol>
+          <p>
+            The judgements in steps 1 and 4 come from the AI model; turning them into scores is fixed
+            arithmetic, so the same judgements always give the same scores. Strengths, areas to improve and the
+            summary use the latest state of each concept: one you got wrong and then answered correctly is
+            described as &ldquo;recovered after a follow-up&rdquo;, never as an area to improve.
+            {unevaluated > 0 &&
+              ` ${plural(unevaluated, "of your answers has", "of your answers have")} no evaluation, so ${unevaluated === 1 ? "it isn't" : "they aren't"} counted.`}
+          </p>
+        </details>
       </section>
     </div>
   );

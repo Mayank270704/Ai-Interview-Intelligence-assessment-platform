@@ -55,8 +55,10 @@
   cursor: pointer;
 }
 
+/* Hidden in print, wrapper included: an empty box before a report would put
+   the report's named page after a blank first page. */
 @media print {
-  .banner {
+  .region {
     display: none;
   }
 }

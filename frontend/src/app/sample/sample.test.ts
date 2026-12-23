@@ -62,3 +62,17 @@ test("the landing page links to the sample", () => {
   const hero = readFileSync(join(src, "components/landing/Hero.tsx"), "utf-8");
   assert.match(hero, /href="\/sample"/);
 });
+
+test("the printed report puts the whole summary first, then the details on a new page", () => {
+  const report = readFileSync(join(src, "app/results/AssessmentReport.tsx"), "utf-8");
+  const order = ["dimensions-heading", "narrative-heading", "Strengths", "Areas to improve", "measures-heading", "How these scores are calculated"];
+  const positions = order.map((marker) => report.indexOf(marker));
+  assert.ok(positions.every((position) => position > 0), "every marker is present");
+  assert.deepEqual([...positions].sort((a, b) => a - b), positions, "summary before details");
+  const css = readFileSync(join(src, "app/results/results.module.css"), "utf-8");
+  assert.match(css, /\.details \{ break-before: page; \}/);
+  // Grids print as block flow: Chrome lets headings overlap at grid page breaks.
+  assert.match(css, /\.report,\s*\.subsection \{ display: block; \}/);
+  const banner = readFileSync(join(src, "components/waiting/waiting.module.css"), "utf-8");
+  assert.match(banner, /@media print \{\s*\.region \{\s*display: none;/);
+});

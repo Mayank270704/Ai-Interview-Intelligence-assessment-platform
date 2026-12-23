@@ -41,17 +41,24 @@ export default function SampleReport() {
         </ul>
       </header>
 
-      <Notice tone="info" title="A fictional candidate">
-        <p className={sampleStyles.noticeText}>
-          The candidate, resume and answers were written to show how the interview judges five kinds of
-          answer: a strong one, a vague one, a wrong one, the corrected follow-up, and a deep one. Everything
-          below them is real output: the per-answer judgements, the knowledge record, the resume claim checks,
-          the scores and the summary come from the same code that assesses your interviews. No AI was called
-          to make this page, and it isn&apos;t saved anywhere.
-        </p>
-      </Notice>
+      <p className={`${styles.printOnly} ${sampleStyles.printNote}`}>
+        A sample report: {candidate.name} is not a real person, and the answers were written to show how the
+        interview judges them. The scores and summary come from the real pipeline.
+      </p>
 
-      <section className={sampleStyles.candidate} aria-labelledby="sample-candidate">
+      <div className={styles.screenOnly}>
+        <Notice tone="info" title="A fictional candidate">
+          <p className={sampleStyles.noticeText}>
+            The candidate, resume and answers were written to show how the interview judges five kinds of
+            answer: a strong one, a vague one, a wrong one, the corrected follow-up, and a deep one. Everything
+            below them is real output: the per-answer judgements, the knowledge record, the resume claim checks,
+            the scores and the summary come from the same code that assesses your interviews. No AI was called
+            to make this page, and it isn&apos;t saved anywhere.
+          </p>
+        </Notice>
+      </div>
+
+      <section className={`${styles.screenOnly} ${sampleStyles.candidate}`} aria-labelledby="sample-candidate">
         <h2 id="sample-candidate" className={styles.sectionTitle}>
           The candidate
         </h2>

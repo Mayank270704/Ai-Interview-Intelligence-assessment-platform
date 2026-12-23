@@ -62,7 +62,7 @@ export default function ServerWakeBanner() {
 
   const show = !offline && (state === "slow" || state === "unreachable");
   return (
-    <div role="status" aria-live="polite">
+    <div className={styles.region} role="status" aria-live="polite">
       {show && (
         <div className={styles.banner} data-state={state}>
           {state === "slow" && <span className="spinner" aria-hidden="true" />}

@@ -418,9 +418,7 @@
     page: report;
     max-width: none;
     padding: 0;
-    gap: var(--space-5);
   }
-  .block { padding-top: var(--space-5); }
 
   /* Breaks: headings stay with what follows; small units stay whole. */
   .page h1,
@@ -455,6 +453,49 @@
   .page :global(.dimension-bars tr) { break-inside: avoid; }
   /* The question-by-question section starts on a fresh page. */
   .transcriptBlock { break-before: page; }
+
+  /* Chrome ignores break-after between grid items and can let a heading run into
+     the block above it at a page break, so the assessment's own grids print as
+     block flow, with margins in place of the gaps. */
+  .report,
+  .subsection { display: block; }
+  .report > * + * { margin-top: var(--space-5); }
+  .subsection > * + * { margin-top: var(--space-3); }
+  /* Page 1 is the whole summary; what each score measures, and how it is
+     calculated, start the next page. */
+  .details { break-before: page; }
+  /* Strengths and areas to improve side by side, each kept whole. */
+  .columns { display: block; }
+  .columns > div {
+    display: inline-block;
+    width: 48%;
+    vertical-align: top;
+  }
+  .columns > div + div { margin-left: 4%; }
+
+  /* Tighter than on screen, so a typical summary fits on the first page. */
+  .page { gap: var(--space-3); }
+  .head { gap: var(--space-1); }
+  .block { padding-top: var(--space-3); }
+  .report > * + * { margin-top: var(--space-3); }
+  .subsection > * + * { margin-top: var(--space-2); }
+  .summary {
+    font-size: var(--text-md);
+    line-height: 1.45;
+  }
+  .provenance { font-size: var(--text-xs); }
+  .list {
+    gap: 0.125rem;
+    font-size: var(--text-sm);
+    line-height: 1.4;
+  }
+  .head h1 { font-size: var(--text-2xl); }
+  .page :global(.score-scale__figure) { font-size: 2.5rem; }
+  .page :global(.dimension-bars th),
+  .page :global(.dimension-bars td) {
+    padding-top: var(--space-1);
+    padding-bottom: var(--space-1);
+  }
 
   /* Browsers drop background colours when printing; the score bars and the
      highlighter are made of them, so keep them. */
