@@ -208,6 +208,20 @@ npm run dev
 
 The frontend runs on port 3000 and the API on port 8000.
 
+`/sample` is a public sample report for a fictional candidate, Jordan Example:
+five answers (strong, vague, wrong, corrected, deep). It needs no sign-in and
+makes no request. Its data, `frontend/src/app/sample/sample-interview.json`, is
+built by running the real evaluation, knowledge tracking, claim checks, scoring
+and template summary on scripted analyses, with no model call:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m app.services.sample_interview
+```
+
+`tests/services/test_sample_interview.py` fails when the stored file no longer
+matches a fresh run; rebuild it with the command above and review the diff.
+
 When the app opens it calls `GET /api/v1/health`. If that takes more than about
 3 seconds (a hosted backend waking from sleep), a banner says the server is
 starting up; it disappears once the server answers. Slow steps (upload, the

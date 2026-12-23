@@ -8,6 +8,7 @@ const SECTIONS = [
   { href: "#how-it-works", label: "How It Works" },
   { href: "#intelligence", label: "Intelligence" },
   { href: "#assessment", label: "Assessment" },
+  { href: "/sample", label: "Sample Report" },
 ];
 
 export default function LandingNav() {

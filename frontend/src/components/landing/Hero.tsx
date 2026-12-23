@@ -38,9 +38,9 @@ export default function Hero() {
                 →
               </span>
             </Link>
-            <a href="#how-it-works" className="lp-btn lp-btn--ghost">
-              See How It Works
-            </a>
+            <Link href="/sample" className="lp-btn lp-btn--ghost">
+              See a Sample Report
+            </Link>
           </div>
 
           <div className="lp-hero-meta">

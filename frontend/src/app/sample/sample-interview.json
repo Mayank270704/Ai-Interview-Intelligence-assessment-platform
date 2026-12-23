@@ -1,0 +1,601 @@
+{
+  "fictional": true,
+  "candidate": {
+    "name": "Jordan Example (fictional)",
+    "headline": "Backend Engineer, about 4 years (fictional)",
+    "claims": [
+      "Reduced p95 API latency by 40% with a Redis cache",
+      "Designed PostgreSQL transactions for the billing service",
+      "Built an event-driven order pipeline",
+      "Kubernetes"
+    ]
+  },
+  "interview": {
+    "interview_id": "sample-interview",
+    "candidate_id": "sample-candidate",
+    "resume_id": null,
+    "objective": "Backend engineer",
+    "difficulty": "medium",
+    "status": "completed",
+    "current_question": null,
+    "knowledge_state": {
+      "concept_states": [
+        {
+          "concept": "caching",
+          "confidence": "high",
+          "demonstrated": true,
+          "missing": false,
+          "incorrect": false,
+          "recovered": false,
+          "evidence": [
+            "read-through cache with a 5-minute TTL and jitter"
+          ]
+        },
+        {
+          "concept": "cache stampede protection",
+          "confidence": "high",
+          "demonstrated": true,
+          "missing": false,
+          "incorrect": false,
+          "recovered": false,
+          "evidence": [
+            "on a miss one request rebuilt the value while the others waited on a short lock"
+          ]
+        },
+        {
+          "concept": "performance measurement",
+          "confidence": "high",
+          "demonstrated": true,
+          "missing": false,
+          "incorrect": false,
+          "recovered": false,
+          "evidence": [
+            "measured p95 for two weeks before and after with the same load test"
+          ]
+        },
+        {
+          "concept": "cache invalidation",
+          "confidence": "low",
+          "demonstrated": false,
+          "missing": true,
+          "incorrect": false,
+          "recovered": false,
+          "evidence": [
+            "\"We made sure the cache stayed fresh\" names no invalidation mechanism"
+          ]
+        },
+        {
+          "concept": "transaction isolation",
+          "confidence": "high",
+          "demonstrated": true,
+          "missing": false,
+          "incorrect": false,
+          "recovered": true,
+          "evidence": [
+            "states the default is Serializable; PostgreSQL's default is Read Committed",
+            "The default is Read Committed",
+            "the second write overwrites the first: a lost update"
+          ]
+        },
+        {
+          "concept": "row locking",
+          "confidence": "high",
+          "demonstrated": true,
+          "missing": false,
+          "incorrect": false,
+          "recovered": false,
+          "evidence": [
+            "SELECT ... FOR UPDATE on the account row"
+          ]
+        },
+        {
+          "concept": "idempotency",
+          "confidence": "high",
+          "demonstrated": true,
+          "missing": false,
+          "incorrect": false,
+          "recovered": false,
+          "evidence": [
+            "inserts that key into a processed_events table with a unique constraint"
+          ]
+        },
+        {
+          "concept": "transactional outbox",
+          "confidence": "high",
+          "demonstrated": true,
+          "missing": false,
+          "incorrect": false,
+          "recovered": false,
+          "evidence": [
+            "an outbox table written in that same transaction and published by a separate relay"
+          ]
+        },
+        {
+          "concept": "unique constraints",
+          "confidence": "high",
+          "demonstrated": true,
+          "missing": false,
+          "incorrect": false,
+          "recovered": false,
+          "evidence": [
+            "a duplicate fails the insert and is skipped"
+          ]
+        }
+      ],
+      "claim_verifications": [
+        {
+          "claim_id": "sample-claim-cache",
+          "claim_text": "Reduced p95 API latency by 40% with a Redis cache",
+          "status": "supported",
+          "confidence": "high",
+          "evidence": [
+            "the endpoints behind the cache went from about 220 ms to about 130 ms",
+            "Explains the key design, TTL jitter and stampede lock, and how the 40% was measured."
+          ],
+          "notes": [
+            "The answer directly supports the resume claim with evidence."
+          ],
+          "tested": true,
+          "contradicted": false
+        },
+        {
+          "claim_id": "sample-claim-billing",
+          "claim_text": "Designed PostgreSQL transactions for the billing service",
+          "status": "supported",
+          "confidence": "medium",
+          "evidence": [
+            "PostgreSQL uses Serializable by default, so concurrent payments can't cause anomalies",
+            "States Serializable is the default and that no anomalies are possible.",
+            "we avoided that with SELECT ... FOR UPDATE on the account row",
+            "Corrects the default to Read Committed and explains the lost update and its fix."
+          ],
+          "notes": [
+            "The answer does not provide credible support for the resume claim.",
+            "The answer directly supports the resume claim with evidence.",
+            "Earlier interview evidence conflicts with the latest answer for this claim.",
+            "Supported after correction: an earlier answer contradicted this claim, and a later answer supported it."
+          ],
+          "tested": true,
+          "contradicted": true
+        },
+        {
+          "claim_id": "sample-claim-pipeline",
+          "claim_text": "Built an event-driven order pipeline",
+          "status": "supported",
+          "confidence": "high",
+          "evidence": [
+            "Outgoing events go through an outbox table written in that same transaction",
+            "Combines idempotency keys, a unique constraint, an outbox and provider-side deduplication."
+          ],
+          "notes": [
+            "The answer directly supports the resume claim with evidence."
+          ],
+          "tested": true,
+          "contradicted": false
+        }
+      ],
+      "summary": "Strong evidence for: caching, cache stampede protection, performance measurement. Recovered after a follow-up: transaction isolation. Needs follow-up: cache invalidation."
+    },
+    "turns": [
+      {
+        "id": "sample-turn-1",
+        "turn_number": 1,
+        "question": {
+          "question": "Your resume says a Redis cache cut p95 latency by 40%. How did you design that cache, and how did you know the 40% came from it?",
+          "target_concept": "caching",
+          "difficulty": "medium",
+          "intent": "INVESTIGATE_CLAIM",
+          "evaluation_focus": [
+            "caching"
+          ]
+        },
+        "answer": "It was a read-through cache in front of the product and pricing endpoints. Keys were the endpoint plus normalised query parameters, values had a 5-minute TTL with jitter so they didn't all expire at once, and on a miss one request rebuilt the value while the others waited on a short lock. We measured p95 for two weeks before and after with the same load test and production traces; the endpoints behind the cache went from about 220 ms to about 130 ms, which is where the 40% figure comes from.",
+        "answer_analysis": {
+          "technical_correctness": "correct",
+          "demonstrated_concepts": [
+            "caching",
+            "cache stampede protection",
+            "performance measurement"
+          ],
+          "missing_concepts": [],
+          "incorrect_concepts": [],
+          "reasoning_quality": "strong",
+          "answer_relevance": "high",
+          "technical_depth": "deep",
+          "completeness": "complete",
+          "unsupported_claims": [],
+          "resume_claim_relationships": [
+            {
+              "claim_text": "Reduced p95 API latency by 40% with a Redis cache",
+              "relationship": "supports",
+              "evidence": "the endpoints behind the cache went from about 220 ms to about 130 ms"
+            }
+          ],
+          "recommended_actions": [
+            "probe_deeper"
+          ],
+          "concept_evidence": [
+            {
+              "concept": "caching",
+              "evidence": [
+                "read-through cache with a 5-minute TTL and jitter"
+              ]
+            },
+            {
+              "concept": "cache stampede protection",
+              "evidence": [
+                "on a miss one request rebuilt the value while the others waited on a short lock"
+              ]
+            },
+            {
+              "concept": "performance measurement",
+              "evidence": [
+                "measured p95 for two weeks before and after with the same load test"
+              ]
+            }
+          ],
+          "evidence": [
+            "Explains the key design, TTL jitter and stampede lock, and how the 40% was measured."
+          ]
+        },
+        "evaluation": {
+          "technical_correctness": "strong",
+          "conceptual_understanding": "strong",
+          "completeness": "complete",
+          "technical_depth": "deep",
+          "reasoning_quality": "strong",
+          "relevance": "high",
+          "application_ability": "strong",
+          "confidence": "high",
+          "evidence": [
+            "Explains the key design, TTL jitter and stampede lock, and how the 40% was measured."
+          ],
+          "gaps": [
+            "No explicit gaps were identified from the available evidence."
+          ],
+          "strengths": [
+            "caching",
+            "cache stampede protection",
+            "performance measurement"
+          ],
+          "unsupported_claims": [],
+          "uncertainty_notes": [
+            "Evaluation is based only on the evidence provided in the current answer."
+          ]
+        },
+        "created_at": "2026-01-15T10:00:00Z"
+      },
+      {
+        "id": "sample-turn-2",
+        "turn_number": 2,
+        "question": {
+          "question": "When an order or price changes, how does the cache stop serving the old value?",
+          "target_concept": "cache invalidation",
+          "difficulty": "medium",
+          "intent": "DEEPEN",
+          "evaluation_focus": [
+            "cache invalidation"
+          ]
+        },
+        "answer": "We made sure the cache stayed fresh. If something changed it would update fairly quickly, and the TTL handled most of it, so it wasn't really a problem in practice.",
+        "answer_analysis": {
+          "technical_correctness": "unknown",
+          "demonstrated_concepts": [],
+          "missing_concepts": [
+            "cache invalidation"
+          ],
+          "incorrect_concepts": [],
+          "reasoning_quality": "weak",
+          "answer_relevance": "medium",
+          "technical_depth": "shallow",
+          "completeness": "vague",
+          "unsupported_claims": [],
+          "resume_claim_relationships": [],
+          "recommended_actions": [
+            "clarify"
+          ],
+          "concept_evidence": [
+            {
+              "concept": "cache invalidation",
+              "evidence": [
+                "\"We made sure the cache stayed fresh\" names no invalidation mechanism"
+              ]
+            }
+          ],
+          "evidence": [
+            "Says the cache stayed fresh without saying how; relies on the TTL."
+          ]
+        },
+        "evaluation": {
+          "technical_correctness": "partial",
+          "conceptual_understanding": "weak",
+          "completeness": "vague",
+          "technical_depth": "shallow",
+          "reasoning_quality": "weak",
+          "relevance": "medium",
+          "application_ability": "limited",
+          "confidence": "medium",
+          "evidence": [
+            "Says the cache stayed fresh without saying how; relies on the TTL."
+          ],
+          "gaps": [
+            "cache invalidation"
+          ],
+          "strengths": [
+            "No explicit strengths were identified from the available evidence."
+          ],
+          "unsupported_claims": [],
+          "uncertainty_notes": [
+            "Evaluation is based only on the evidence provided in the current answer."
+          ]
+        },
+        "created_at": "2026-01-15T10:04:00Z"
+      },
+      {
+        "id": "sample-turn-3",
+        "turn_number": 3,
+        "question": {
+          "question": "In the billing service, what isolation level did your PostgreSQL transactions run at, and what can go wrong at that level when two payments touch the same account?",
+          "target_concept": "transaction isolation",
+          "difficulty": "medium",
+          "intent": "INVESTIGATE_CLAIM",
+          "evaluation_focus": [
+            "transaction isolation"
+          ]
+        },
+        "answer": "PostgreSQL uses Serializable by default, so concurrent payments can't cause anomalies. We didn't need to think about it much.",
+        "answer_analysis": {
+          "technical_correctness": "incorrect",
+          "demonstrated_concepts": [],
+          "missing_concepts": [],
+          "incorrect_concepts": [
+            "transaction isolation"
+          ],
+          "reasoning_quality": "weak",
+          "answer_relevance": "high",
+          "technical_depth": "shallow",
+          "completeness": "incomplete",
+          "unsupported_claims": [],
+          "resume_claim_relationships": [
+            {
+              "claim_text": "Designed PostgreSQL transactions for the billing service",
+              "relationship": "contradicts",
+              "evidence": "PostgreSQL uses Serializable by default, so concurrent payments can't cause anomalies"
+            }
+          ],
+          "recommended_actions": [
+            "challenge"
+          ],
+          "concept_evidence": [
+            {
+              "concept": "transaction isolation",
+              "evidence": [
+                "states the default is Serializable; PostgreSQL's default is Read Committed"
+              ]
+            }
+          ],
+          "evidence": [
+            "States Serializable is the default and that no anomalies are possible."
+          ]
+        },
+        "evaluation": {
+          "technical_correctness": "weak",
+          "conceptual_understanding": "weak",
+          "completeness": "incomplete",
+          "technical_depth": "shallow",
+          "reasoning_quality": "weak",
+          "relevance": "high",
+          "application_ability": "limited",
+          "confidence": "high",
+          "evidence": [
+            "States Serializable is the default and that no anomalies are possible."
+          ],
+          "gaps": [
+            "No explicit gaps were identified from the available evidence."
+          ],
+          "strengths": [
+            "No explicit strengths were identified from the available evidence."
+          ],
+          "unsupported_claims": [],
+          "uncertainty_notes": [
+            "Evaluation is based only on the evidence provided in the current answer.",
+            "Some concepts appear incorrect or misunderstood and require follow-up."
+          ]
+        },
+        "created_at": "2026-01-15T10:08:00Z"
+      },
+      {
+        "id": "sample-turn-4",
+        "turn_number": 4,
+        "question": {
+          "question": "Are you sure that is the default? Think about two transactions that read the same balance, then both write it.",
+          "target_concept": "transaction isolation",
+          "difficulty": "medium",
+          "intent": "CHALLENGE",
+          "evaluation_focus": [
+            "transaction isolation"
+          ]
+        },
+        "answer": "No, I had that wrong. The default is Read Committed. Each statement sees data committed before it started, so two transactions can both read the same balance and the second write overwrites the first: a lost update. In the billing service we avoided that with SELECT ... FOR UPDATE on the account row, or an atomic UPDATE balance = balance - amount with a check, and we used Serializable with retries only for the end-of-day reconciliation.",
+        "answer_analysis": {
+          "technical_correctness": "correct",
+          "demonstrated_concepts": [
+            "transaction isolation",
+            "row locking"
+          ],
+          "missing_concepts": [],
+          "incorrect_concepts": [],
+          "reasoning_quality": "strong",
+          "answer_relevance": "high",
+          "technical_depth": "moderate",
+          "completeness": "complete",
+          "unsupported_claims": [],
+          "resume_claim_relationships": [
+            {
+              "claim_text": "Designed PostgreSQL transactions for the billing service",
+              "relationship": "supports",
+              "evidence": "we avoided that with SELECT ... FOR UPDATE on the account row"
+            }
+          ],
+          "recommended_actions": [
+            "change_topic"
+          ],
+          "concept_evidence": [
+            {
+              "concept": "transaction isolation",
+              "evidence": [
+                "The default is Read Committed",
+                "the second write overwrites the first: a lost update"
+              ]
+            },
+            {
+              "concept": "row locking",
+              "evidence": [
+                "SELECT ... FOR UPDATE on the account row"
+              ]
+            }
+          ],
+          "evidence": [
+            "Corrects the default to Read Committed and explains the lost update and its fix."
+          ]
+        },
+        "evaluation": {
+          "technical_correctness": "strong",
+          "conceptual_understanding": "strong",
+          "completeness": "complete",
+          "technical_depth": "moderate",
+          "reasoning_quality": "strong",
+          "relevance": "high",
+          "application_ability": "strong",
+          "confidence": "high",
+          "evidence": [
+            "Corrects the default to Read Committed and explains the lost update and its fix."
+          ],
+          "gaps": [
+            "No explicit gaps were identified from the available evidence."
+          ],
+          "strengths": [
+            "transaction isolation",
+            "row locking"
+          ],
+          "unsupported_claims": [],
+          "uncertainty_notes": [
+            "Evaluation is based only on the evidence provided in the current answer."
+          ]
+        },
+        "created_at": "2026-01-15T10:12:00Z"
+      },
+      {
+        "id": "sample-turn-5",
+        "turn_number": 5,
+        "question": {
+          "question": "The order pipeline can receive the same event twice. How would you make processing an order idempotent?",
+          "target_concept": "idempotency",
+          "difficulty": "medium",
+          "intent": "INVESTIGATE_CLAIM",
+          "evaluation_focus": [
+            "idempotency"
+          ]
+        },
+        "answer": "Every event carries an idempotency key from the producer. The consumer inserts that key into a processed_events table with a unique constraint in the same transaction as the order change, so a duplicate fails the insert and is skipped. Outgoing events go through an outbox table written in that same transaction and published by a separate relay, so we never publish an event for a change that rolled back. Side effects like charging a card also pass the key to the payment provider, which deduplicates on its side.",
+        "answer_analysis": {
+          "technical_correctness": "correct",
+          "demonstrated_concepts": [
+            "idempotency",
+            "transactional outbox",
+            "unique constraints"
+          ],
+          "missing_concepts": [],
+          "incorrect_concepts": [],
+          "reasoning_quality": "strong",
+          "answer_relevance": "high",
+          "technical_depth": "deep",
+          "completeness": "complete",
+          "unsupported_claims": [],
+          "resume_claim_relationships": [
+            {
+              "claim_text": "Built an event-driven order pipeline",
+              "relationship": "supports",
+              "evidence": "Outgoing events go through an outbox table written in that same transaction"
+            }
+          ],
+          "recommended_actions": [
+            "conclude_topic"
+          ],
+          "concept_evidence": [
+            {
+              "concept": "idempotency",
+              "evidence": [
+                "inserts that key into a processed_events table with a unique constraint"
+              ]
+            },
+            {
+              "concept": "transactional outbox",
+              "evidence": [
+                "an outbox table written in that same transaction and published by a separate relay"
+              ]
+            },
+            {
+              "concept": "unique constraints",
+              "evidence": [
+                "a duplicate fails the insert and is skipped"
+              ]
+            }
+          ],
+          "evidence": [
+            "Combines idempotency keys, a unique constraint, an outbox and provider-side deduplication."
+          ]
+        },
+        "evaluation": {
+          "technical_correctness": "strong",
+          "conceptual_understanding": "strong",
+          "completeness": "complete",
+          "technical_depth": "deep",
+          "reasoning_quality": "strong",
+          "relevance": "high",
+          "application_ability": "strong",
+          "confidence": "high",
+          "evidence": [
+            "Combines idempotency keys, a unique constraint, an outbox and provider-side deduplication."
+          ],
+          "gaps": [
+            "No explicit gaps were identified from the available evidence."
+          ],
+          "strengths": [
+            "idempotency",
+            "transactional outbox",
+            "unique constraints"
+          ],
+          "unsupported_claims": [],
+          "uncertainty_notes": [
+            "Evaluation is based only on the evidence provided in the current answer."
+          ]
+        },
+        "created_at": "2026-01-15T10:16:00Z"
+      }
+    ],
+    "max_answers": 10
+  },
+  "assessment": {
+    "interview_id": "sample-interview",
+    "overall_score": 77,
+    "technical_knowledge": 73,
+    "knowledge_depth": 67,
+    "problem_solving": 75,
+    "communication": 83,
+    "resume_claim_accuracy": 88,
+    "strengths": [
+      "Demonstrated caching with high confidence.",
+      "Demonstrated cache stampede protection with high confidence.",
+      "Demonstrated performance measurement with high confidence.",
+      "Demonstrated row locking with high confidence.",
+      "transaction isolation: recovered after a follow-up."
+    ],
+    "weaknesses": [
+      "cache invalidation was not demonstrated."
+    ],
+    "summary": "Across the interview on Backend engineer, the candidate scored 77/100 overall, with technical knowledge at 73/100, knowledge depth at 67/100, problem solving at 75/100, and communication at 83/100. Resume claim accuracy scored 88/100 based on the claims investigated. transaction isolation was recovered after a follow-up.",
+    "turns_assessed": 5,
+    "created_at": "2026-01-15T10:20:00Z"
+  }
+}

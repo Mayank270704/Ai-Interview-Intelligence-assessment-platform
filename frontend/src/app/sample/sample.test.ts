@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+/*
+ * /sample is public and static: it must make no request of any kind. The page,
+ * and every module it renders, are checked for anything that could reach the
+ * network: fetch, the API client and the services built on it, and sign-in.
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const src = resolve(here, "..", "..");
+
+const PAGE_FILES = [
+  "app/sample/page.tsx",
+  "app/sample/SampleReport.tsx",
+  "app/sample/sample-data.ts",
+  "app/results/AssessmentReport.tsx",
+  "app/results/InterviewRecord.tsx",
+  "app/results/InterviewTranscript.tsx",
+  "app/results/AnswerFeedback.tsx",
+];
+
+const FORBIDDEN = [
+  /\bfetch\s*\(/,
+  /XMLHttpRequest|EventSource|WebSocket|sendBeacon/,
+  /from "@\/services\/api\/client"/,
+  /from "@\/services\/(interview|resume|voice|usage)"/,
+  /from "@\/context\/AuthContext"/,
+  /from "@\/lib\/supabase/,
+  /RequireAuth/,
+];
+
+test("the sample page and what it renders make no requests", () => {
+  for (const file of PAGE_FILES) {
+    const source = readFileSync(join(src, file), "utf-8");
+    for (const pattern of FORBIDDEN) {
+      assert.doesNotMatch(source, pattern, `${file} must not use ${pattern}`);
+    }
+  }
+});
+
+test("the server start-up check skips the sample page", () => {
+  const banner = readFileSync(join(src, "components/waiting/ServerWakeBanner.tsx"), "utf-8");
+  assert.match(banner, /OFFLINE_PATHS = new Set\(\["\/sample"\]\)/);
+});
+
+test("the fixture is a labelled, complete fictional interview", () => {
+  const data = JSON.parse(readFileSync(join(here, "sample-interview.json"), "utf-8"));
+  assert.equal(data.fictional, true);
+  assert.match(data.candidate.name, /fictional/);
+  assert.equal(data.interview.status, "completed");
+  assert.equal(data.interview.turns.length, 5);
+  assert.ok(data.interview.turns.every((turn: { answer: string | null }) => turn.answer));
+  assert.equal(data.assessment.turns_assessed, 5);
+  assert.equal(typeof data.assessment.overall_score, "number");
+});
+
+test("the landing page links to the sample", () => {
+  const hero = readFileSync(join(src, "components/landing/Hero.tsx"), "utf-8");
+  assert.match(hero, /href="\/sample"/);
+});
