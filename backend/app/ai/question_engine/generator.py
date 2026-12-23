@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from app.ai.llm.client import LLMClient
+from app.ai.llm.untrusted import UNTRUSTED_DATA_RULE, untrusted
 from app.ai.question_engine.experience import (
     JUNIOR_MAX_YEARS,
     estimate_experience_years,
@@ -218,12 +219,14 @@ class QuestionGenerator:
 A separate reasoning system has already decided what should happen next. Your only job is to
 phrase ONE interview question that carries out that decision naturally.
 
+{UNTRUSTED_DATA_RULE}
+
 === DECISION TO EXPRESS ===
 Action: {decision.action}
-Target concept: {target_concept}
-Reasoning behind the action: {decision.reasoning}
-Supporting evidence: {evidence_summary}
-Resume claim to investigate: {claim}
+Target concept: {untrusted("concept named from the resume or answers", target_concept)}
+Reasoning behind the action: {untrusted("reasoning that may quote the resume or answers", decision.reasoning)}
+Supporting evidence: {untrusted("evidence quoted from the resume or answers", evidence_summary)}
+Resume claim to investigate: {untrusted("resume", claim)}
 Required difficulty: {difficulty}
 
 === WHAT EACH ACTION MEANS ===
@@ -243,22 +246,22 @@ The sections below are background for you alone. Never quote them, and never rev
 question what the evaluation found to be correct, incorrect, or missing.
 
 === CANDIDATE CONTEXT (resume) ===
-{cls._build_candidate_context(candidate_profile)}
+{untrusted("resume", cls._build_candidate_context(candidate_profile))}
 
 === RECENT CONVERSATION ===
-{cls._build_conversation_context(recent_turns)}
+{untrusted("recent questions and the candidate's answers", cls._build_conversation_context(recent_turns))}
 
 === EVALUATION EVIDENCE ===
-{cls._build_evaluation_context(answer_evaluation)}
+{untrusted("evaluation of the candidate's answer, which may quote it", cls._build_evaluation_context(answer_evaluation))}
 
 === KNOWLEDGE STATE ===
-{cls._build_knowledge_state_context(knowledge_state)}
+{untrusted("concepts from the candidate's answers", cls._build_knowledge_state_context(knowledge_state))}
 
 === RETRIEVED KNOWLEDGE CONTEXT ===
 {cls._build_retrieved_knowledge_context(retrieved_knowledge)}
 
 === ALREADY EXPLORED CONCEPTS ===
-{explored}
+{untrusted("concepts from the candidate's answers", explored)}
 {chr(10) + EARLY_CAREER_SCOPE + chr(10) if early_career else ""}
 === RULES ===
 - Ask exactly one question, phrased the way a human interviewer would speak it.

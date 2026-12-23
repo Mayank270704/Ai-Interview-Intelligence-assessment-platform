@@ -206,7 +206,7 @@ def test_generates_investigate_claim_question_grounded_in_resume():
 
     assert result.intent == "INVESTIGATE_CLAIM"
     prompt = _prompt_of(generator)
-    assert "Resume claim to investigate: Improved model accuracy by 18%" in prompt
+    assert 'Resume claim to investigate: <untrusted_data source="resume">\nImproved model accuracy by 18%\n' in prompt
     assert "BERT Sentiment Analysis" in prompt
     assert "Never invent candidate experience" in prompt
 
@@ -271,7 +271,8 @@ def test_generates_change_topic_question_using_next_topic():
 
     assert result.intent == "CHANGE_TOPIC"
     assert result.target_concept == "system_design"
-    assert "Target concept: system_design" in _prompt_of(generator)
+    assert "Target concept: <untrusted_data" in _prompt_of(generator)
+    assert "\nsystem_design\n</untrusted_data>" in _prompt_of(generator)
 
 
 def test_avoids_repeating_explored_concepts_and_recent_turns():

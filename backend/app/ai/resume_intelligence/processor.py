@@ -1,6 +1,7 @@
 """Resume processor service - orchestrates the resume analysis pipeline."""
 
 from app.ai.llm.client import LLMClient
+from app.ai.llm.untrusted import UNTRUSTED_DATA_RULE, untrusted
 from app.ai.resume_intelligence.claim_coverage import ensure_project_claims
 from app.ai.resume_intelligence.pdf_processor import (
     extract_text_from_pdf,
@@ -69,10 +70,10 @@ class ResumeProcessor:
         """
         prompt = f"""Analyze the following resume and extract a structured candidate profile.
 
+{UNTRUSTED_DATA_RULE}
+
 Resume Text:
----
-{cleaned_text}
----
+{untrusted("resume", cleaned_text)}
 
 Instructions:
 1. Extract all relevant information from the resume

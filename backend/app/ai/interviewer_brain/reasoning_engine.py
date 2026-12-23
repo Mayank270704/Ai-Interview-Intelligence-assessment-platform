@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from app.ai.llm.client import LLMClient
+from app.ai.llm.untrusted import UNTRUSTED_DATA_RULE, untrusted
 from app.core.exceptions import UsageRefusal
 from app.schemas.answer import AnswerAnalysis
 from app.schemas.evaluation import AnswerEvaluation
@@ -70,16 +71,26 @@ class InterviewReasoningEngine:
             indent=2,
         )
 
+        gaps_and_strengths = (
+            f"Identified Gaps: {', '.join(answer_evaluation.gaps[:3]) if answer_evaluation.gaps else 'None'}\n"
+            f"Strengths: {', '.join(answer_evaluation.strengths[:3]) if answer_evaluation.strengths else 'None'}"
+        )
+        recent = ", ".join(recent_questions[-3:]) if recent_questions else "None"
+        claims = ", ".join(pending_claims[:5]) if pending_claims else "None"
+        gaps = ", ".join(unresolved_gaps[:5]) if unresolved_gaps else "None"
+
         prompt = f"""You are an expert technical interviewer with strong reasoning and analysis skills.
 
 Analyze the candidate's current response and interview state to decide the next interview action.
 
-Candidate: {candidate_summary}
-Current Topic: {current_topic}
+{UNTRUSTED_DATA_RULE}
+
+Candidate: {untrusted("resume", candidate_summary)}
+Current Topic: {untrusted("topic named from the resume or answers", current_topic)}
 Questions Asked So Far: {question_count}
 
 === LATEST ANSWER ANALYSIS ===
-{answer_analysis_json}
+{untrusted("analysis of the candidate answer, which may quote it", answer_analysis_json)}
 
 === EVALUATION SUMMARY ===
 Technical Correctness: {answer_evaluation.technical_correctness}
@@ -88,16 +99,15 @@ Completeness: {answer_evaluation.completeness}
 Technical Depth: {answer_evaluation.technical_depth}
 Relevance: {answer_evaluation.relevance}
 Confidence in Assessment: {answer_evaluation.confidence}
-Identified Gaps: {', '.join(answer_evaluation.gaps[:3]) if answer_evaluation.gaps else 'None'}
-Strengths: {', '.join(answer_evaluation.strengths[:3]) if answer_evaluation.strengths else 'None'}
+{untrusted("gaps and strengths found in the candidate answer", gaps_and_strengths)}
 
 === KNOWLEDGE STATE ===
-{knowledge_summary}
+{untrusted("concepts from the candidate's answers", knowledge_summary)}
 
 === INTERVIEW CONTEXT ===
-Recent Questions: {', '.join(recent_questions[-3:]) if recent_questions else 'None'}
-Pending Resume Claims: {', '.join(pending_claims[:5]) if pending_claims else 'None'}
-Unresolved Knowledge Gaps: {', '.join(unresolved_gaps[:5]) if unresolved_gaps else 'None'}
+Recent Questions: {untrusted("questions asked, which may quote the resume or answers", recent)}
+Pending Resume Claims: {untrusted("resume", claims)}
+Unresolved Knowledge Gaps: {untrusted("gaps found in the candidate's answers", gaps)}
 
 === DECISION RULES ===
 1. DEEPEN: The answer was strong, but deeper investigation of mechanisms or edge cases is warranted.

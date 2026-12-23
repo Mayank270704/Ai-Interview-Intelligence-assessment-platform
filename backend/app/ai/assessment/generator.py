@@ -29,6 +29,7 @@ from app.ai.assessment.scorer import ScoredDimensions, is_supported_after_correc
 from app.ai.knowledge_intelligence.concepts import concept_key
 from app.ai.knowledge_intelligence.knowledge_state import KnowledgeStateTracker
 from app.ai.llm.client import LLMClient
+from app.ai.llm.untrusted import UNTRUSTED_DATA_RULE, untrusted
 from app.schemas.assessment import FinalAssessment
 from app.schemas.evaluation import AnswerEvaluation
 from app.schemas.knowledge_state import CandidateKnowledgeState, ClaimVerification, ConceptState
@@ -252,7 +253,15 @@ class FinalAssessmentGenerator:
         ]
         claim_lines = [_claim_sentence(c) for c in tested_claims(knowledge_state)]
 
-        return f"""You are summarizing a completed technical interview for objective: {objective}
+        concepts = chr(10).join(concept_lines) if concept_lines else "No concept evidence recorded."
+        claims = chr(10).join(claim_lines) if claim_lines else "No resume claim was asked about directly."
+
+        return f"""You are summarizing a completed technical interview.
+
+{UNTRUSTED_DATA_RULE}
+
+The interview's objective:
+{untrusted("interview objective typed by the candidate", objective)}
 
 The numeric scores below have already been calculated from the evidence and are final.
 Your only task is to phrase strengths, weaknesses, and a summary from this same evidence.
@@ -266,10 +275,10 @@ Communication: {dimensions.communication}/100
 Resume claim accuracy: {f"{dimensions.resume_claim_accuracy}/100" if dimensions.resume_claim_accuracy is not None else "not scored (no resume claim was asked about directly)"}
 
 === CONCEPT EVIDENCE (the latest state of each concept) ===
-{chr(10).join(concept_lines) if concept_lines else "No concept evidence recorded."}
+{untrusted("concepts and evidence from the candidate's answers", concepts)}
 
 === RESUME CLAIMS ASKED ABOUT DIRECTLY ===
-{chr(10).join(claim_lines) if claim_lines else "No resume claim was asked about directly."}
+{untrusted("resume claims and the candidate's answers about them", claims)}
 
 === YOUR TASK ===
 1. List 2-5 concrete strengths supported by the evidence above.

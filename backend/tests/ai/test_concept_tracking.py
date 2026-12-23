@@ -61,7 +61,10 @@ def test_analyzer_prompt_says_none_tracked_on_the_first_answer():
 
     analyzer.analyze_answer("Q", "A")
 
-    assert "Concepts already tracked in this interview:\n---\nNone yet.\n---" in _prompt_of(analyzer)
+    assert (
+        "Concepts already tracked in this interview:\n"
+        '<untrusted_data source="concepts named from the candidate\'s earlier answers">\nNone yet.\n</untrusted_data>'
+    ) in _prompt_of(analyzer)
 
 
 def test_analyzer_prompt_says_a_concept_is_missing_only_when_not_covered_in_any_wording():

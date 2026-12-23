@@ -6,6 +6,7 @@ from typing import Any
 from app.ai.knowledge_intelligence.claims import reconcile_claim_relationships
 from app.ai.knowledge_intelligence.concepts import reconcile_analysis_concepts
 from app.ai.llm.client import LLMClient
+from app.ai.llm.untrusted import UNTRUSTED_DATA_RULE, untrusted
 from app.core.exceptions import UsageRefusal
 from app.schemas.answer import AnswerAnalysis
 from app.schemas.resume import CandidateProfile
@@ -68,6 +69,8 @@ class AnswerAnalyzer:
 
         return f"""Analyze the candidate's answer for an interview question.
 
+{UNTRUSTED_DATA_RULE}
+
 Rules:
 - Use only the supplied question, answer, candidate profile, and interview context.
 - Do not invent or assume facts that are not present.
@@ -83,24 +86,16 @@ Question:
 ---
 
 Candidate answer:
----
-{answer}
----
+{untrusted("candidate answer", answer)}
 
 Candidate profile summary:
----
-{candidate_summary}
----
+{untrusted("resume", candidate_summary)}
 
 Interview context:
----
-{context_summary}
----
+{untrusted("interview so far, including the candidate's earlier answers", context_summary)}
 
 Concepts already tracked in this interview:
----
-{tracked_concepts}
----
+{untrusted("concepts named from the candidate's earlier answers", tracked_concepts)}
 
 Concept naming rules:
 - When a concept in this answer means the same thing as a tracked concept, use the tracked
