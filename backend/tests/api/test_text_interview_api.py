@@ -519,7 +519,9 @@ def test_pending_claims_are_synchronised_and_persisted(
         f"/api/v1/interviews/{started['interview_id']}/answers",
         json={"turn_id": started["turn_id"], "answer": "I mostly wrote glue code."},
     ).json()
-    assert first["knowledge_state"]["claim_verifications"] == []
+    # The opening question asked about the claim directly; this answer didn't support it.
+    (opening,) = first["knowledge_state"]["claim_verifications"]
+    assert (opening["claim_id"], opening["status"], opening["tested"]) == (claim_id, "uncertain", True)
 
     second = client.post(
         f"/api/v1/interviews/{started['interview_id']}/answers",

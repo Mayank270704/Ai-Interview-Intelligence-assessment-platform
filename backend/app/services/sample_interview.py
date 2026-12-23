@@ -370,11 +370,8 @@ def build_sample() -> dict:
     service.brain.reasoning_engine.decide_next_action = lambda *_args, **_kwargs: next(decisions)
 
     turns = []
-    service.start_interview()
-    # The scripted opening asks about the cache claim directly, so its answer tests it.
-    asked = service.current_question.model_copy(update={"resume_claim_id": "sample-claim-cache"})
-    service.current_question = asked
-    service.asked_questions[-1] = asked
+    # The opening asks about the first resume claim (the cache) directly.
+    asked = service.start_interview()
     for index, answer in enumerate(ANSWERS):
         final = index == len(ANSWERS) - 1
         next_question = service.submit_answer(answer, final=final)

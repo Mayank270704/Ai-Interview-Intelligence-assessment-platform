@@ -236,6 +236,16 @@ def next_topic(
     return None
 
 
+def opening_claim(profile: CandidateProfile | None) -> Claim | None:
+    """The claim the first question asks about: the first one from a project or role."""
+    if profile is None or not profile.claims:
+        return None
+    return next(
+        (claim for claim in profile.claims if claim_project_key(claim, profile) is not None),
+        profile.claims[0],
+    )
+
+
 def claim_decision(claim: Claim, reasoning: str, direction: str = "maintain") -> InterviewDecision:
     """A decision to ask about one resume claim directly."""
     return InterviewDecision(

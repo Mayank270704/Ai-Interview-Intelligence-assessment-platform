@@ -108,18 +108,27 @@ class InterviewTurnService:
                 f"Interview {self.interview_id} has already produced a question."
             )
 
-        opening_decision = InterviewDecision(
-            action="EXPLORE_RELATED_CONCEPT",
-            target_concept=self.interview_objective,
-            reasoning=(
-                "Opening turn: no candidate answers have been collected yet, so the "
-                "interview starts on the stated interview objective."
-            ),
-            reasoning_evidence=[],
-            difficulty_direction="maintain",
-            next_topic=self.interview_objective,
-            confidence="low",
-        )
+        opening_claim = turn_rules.opening_claim(self.candidate_profile)
+        if opening_claim is not None:
+            # Start from the candidate's own work, asked directly, so the answer tests it.
+            opening_decision = turn_rules.claim_decision(
+                opening_claim,
+                "Opening turn: no answers yet, so the interview starts from the candidate's own "
+                f"work for the objective ({self.interview_objective}), asking about a resume claim directly.",
+            )
+        else:
+            opening_decision = InterviewDecision(
+                action="EXPLORE_RELATED_CONCEPT",
+                target_concept=self.interview_objective,
+                reasoning=(
+                    "Opening turn: no candidate answers have been collected yet, so the "
+                    "interview starts on the stated interview objective."
+                ),
+                reasoning_evidence=[],
+                difficulty_direction="maintain",
+                next_topic=self.interview_objective,
+                confidence="low",
+            )
 
         try:
             question = self.question_generator.generate_question(
@@ -132,7 +141,7 @@ class InterviewTurnService:
         except ValueError as exc:
             raise InterviewPipelineError(str(exc)) from exc
 
-        question = question.model_copy(update={"resume_claim_id": None})
+        question = question.model_copy(update={"resume_claim_id": opening_decision.resume_claim_id})
         self.brain.conversation_state.current_topic = question.target_concept
         self.current_question = question
         self.asked_questions.append(question)

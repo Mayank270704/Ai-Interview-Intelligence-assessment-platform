@@ -226,7 +226,7 @@ def test_every_asked_question_is_recorded_in_order():
     service = _service()
     service.submit_answer("Answer.")
     assert [question.question for question in service.asked_questions] == [
-        "Tell me about RAG basics.",
+        "Tell me about StudyBuddy RAG app.",
         "Tell me about embeddings.",
     ]
 
@@ -254,3 +254,11 @@ def test_the_analyzer_is_told_never_to_call_dont_know_vague():
     import inspect
 
     assert 'never describe that answer as vague' in inspect.getsource(AnswerAnalyzer)
+
+
+def test_the_opening_question_is_a_project_claim():
+    profile = _profile().model_copy(
+        update={"claims": [Claim(claim_text="Python", category="technical", context="Skills", resume_evidence="Skills: Python."), *CLAIMS]}
+    )
+    assert turn_rules.opening_claim(profile) == CLAIMS[0]
+    assert turn_rules.opening_claim(None) is None

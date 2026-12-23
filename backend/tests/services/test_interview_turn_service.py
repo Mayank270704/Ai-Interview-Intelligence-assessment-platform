@@ -141,20 +141,34 @@ def test_requires_an_interview_objective():
         InterviewTurnService(interview_id="interview_1", interview_objective="   ")
 
 
-def test_first_question_is_generated_from_objective_and_candidate_context():
-    """The opening question comes from the objective and candidate context, not a prior answer."""
+def test_first_question_asks_about_a_resume_claim_directly():
+    """With resume claims, the opening question asks about the first one, and is tracked as asking it."""
     service = _service()
 
     question = service.start_interview()
 
     assert question.question
-    assert service.current_question is question
+    assert service.current_question == question
     kwargs = service.question_generator.generate_question.call_args.kwargs
-    assert kwargs["decision"].target_concept == "Machine Learning"
-    assert kwargs["decision"].action == "EXPLORE_RELATED_CONCEPT"
+    first_claim = service.candidate_profile.claims[0]
+    assert kwargs["decision"].action == "INVESTIGATE_CLAIM"
+    assert kwargs["decision"].resume_claim_to_investigate == ACCURACY_CLAIM
+    assert question.resume_claim_id == first_claim.identity
     assert kwargs["candidate_profile"] is service.candidate_profile
     assert kwargs["difficulty"] == "medium"
     assert service.brain.conversation_state.current_topic == question.target_concept
+
+
+def test_without_resume_claims_the_first_question_is_on_the_objective():
+    """The opening question comes from the objective and candidate context, not a prior answer."""
+    service = _service(profile=_profile([]).model_copy(update={"claims": []}))
+
+    question = service.start_interview()
+
+    kwargs = service.question_generator.generate_question.call_args.kwargs
+    assert kwargs["decision"].target_concept == "Machine Learning"
+    assert kwargs["decision"].action == "EXPLORE_RELATED_CONCEPT"
+    assert question.resume_claim_id is None
 
 
 def test_first_turn_does_not_run_answer_or_decision_components():
@@ -339,7 +353,8 @@ def test_mentioned_claim_with_thin_evidence_stays_pending():
     verification = service.knowledge_state.claim_verifications[0]
     assert verification.status == "uncertain"
     assert verification.confidence == "low"
-    assert verification.tested is False
+    # The opening question asked about this claim, so it is tested, but not supported.
+    assert verification.tested is True
     assert ACCURACY_CLAIM in service.brain.conversation_state.pending_claims
 
 
@@ -393,7 +408,8 @@ def test_unmentioned_claim_is_never_resolved():
     service.submit_answer("First answer.")
     service.submit_answer("Second answer.")
 
-    assert service.knowledge_state.claim_verifications == []
+    # Asked about directly at the start, but never supported by any answer.
+    assert all(entry.status == "uncertain" for entry in service.knowledge_state.claim_verifications)
     assert service.brain.conversation_state.pending_claims == [
         ACCURACY_CLAIM,
         TEAM_CLAIM,
