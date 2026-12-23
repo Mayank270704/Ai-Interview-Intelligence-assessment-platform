@@ -31,6 +31,14 @@ export interface Project {
   technologies: string[] | null;
 }
 
+export interface Certification {
+  name: string;
+  issuer: string | null;
+  date: string | null;
+  url: string | null;
+  resume_evidence?: string | null;
+}
+
 export interface Education {
   institution: string;
   degree: string | null;
@@ -54,6 +62,8 @@ export interface CandidateProfile {
   technologies: Technology[];
   experience: Experience[];
   projects: Project[];
+  /** Absent on profiles kept from before the page showed them. */
+  certifications?: Certification[];
   claims: Claim[];
   languages: string[];
 }

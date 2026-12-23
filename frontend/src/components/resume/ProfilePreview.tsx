@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
 import { EvidenceQuote } from "@/components/ui";
-import type { CandidateProfile, Experience, Technology } from "@/services/api/types";
+import type { CandidateProfile, Experience } from "@/services/api/types";
+import { groupTechnologies, safeLink } from "@/services/resume/profile-view";
 
 import styles from "./resume.module.css";
 
@@ -54,16 +55,6 @@ function dateRange(start: string | null, end: string | null): string | null {
   return null;
 }
 
-function groupTechnologies(technologies: Technology[]): [string, string[]][] {
-  const groups = new Map<string, string[]>();
-  for (const tech of technologies) {
-    const key = tech.category?.trim() || "Other";
-    groups.set(key, [...(groups.get(key) ?? []), tech.name]);
-  }
-  // "Other" last; the rest in the order the resume introduced them.
-  return [...groups.entries()].sort(([a], [b]) => Number(a === "Other") - Number(b === "Other"));
-}
-
 function ExperienceItem({ item }: { item: Experience }) {
   const dates = dateRange(item.start_date, item.end_date);
   return (
@@ -80,6 +71,9 @@ function ExperienceItem({ item }: { item: Experience }) {
 
 export function ProfilePreview({ profile, headingId }: { profile: CandidateProfile; headingId: string }) {
   const { identity } = profile;
+  const certifications = profile.certifications ?? [];
+  const techGroups = groupTechnologies(profile.technologies);
+  const techCount = techGroups.reduce((total, [, names]) => total + names.length, 0);
   const contact = [
     { label: "Email", value: identity.email },
     { label: "Phone", value: identity.phone },
@@ -191,6 +185,36 @@ export function ProfilePreview({ profile, headingId }: { profile: CandidateProfi
               })}
             </ul>
           </Section>
+
+          <Section
+            id="profile-certifications"
+            title="Certifications"
+            count={certifications.length}
+            isEmpty={certifications.length === 0}
+            emptyText="No certifications were found in your resume."
+          >
+            <ul className={styles.entries}>
+              {certifications.map((item, index) => {
+                const link = safeLink(item.url);
+                return (
+                  <li key={`${item.name}-${index}`} className={styles.entry}>
+                    <div className={styles.entryHead}>
+                      <h4>{item.name}</h4>
+                      {item.date && <p className={styles.meta}>{item.date}</p>}
+                    </div>
+                    {item.issuer && <p className={styles.org}>{item.issuer}</p>}
+                    {link && (
+                      <p className={styles.meta}>
+                        <a href={link} target="_blank" rel="noopener noreferrer">
+                          Verification link
+                        </a>
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </Section>
         </div>
 
         <aside className={styles.side} aria-label="Skills and technologies">
@@ -214,12 +238,12 @@ export function ProfilePreview({ profile, headingId }: { profile: CandidateProfi
           <Section
             id="profile-technologies"
             title="Technologies"
-            count={profile.technologies.length}
-            isEmpty={profile.technologies.length === 0}
+            count={techCount}
+            isEmpty={techCount === 0}
             emptyText="No technologies were found in your resume."
           >
             <div className={styles.techGroups}>
-              {groupTechnologies(profile.technologies).map(([category, names]) => (
+              {techGroups.map(([category, names]) => (
                 <div key={category}>
                   <h4 className={styles.groupTitle}>{category}</h4>
                   <ul className="token-list">
