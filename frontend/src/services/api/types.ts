@@ -120,6 +120,8 @@ export interface ConceptState {
   demonstrated: boolean;
   missing: boolean;
   incorrect: boolean;
+  /** An earlier answer got it wrong; a later answer was judged correct. */
+  recovered?: boolean;
 }
 
 export interface ClaimVerification {
@@ -127,6 +129,8 @@ export interface ClaimVerification {
   claim_text: string;
   status: ClaimVerificationStatus;
   confidence: ConceptConfidence;
+  /** Some answer contradicted the claim. Stays set after a later correction. */
+  contradicted?: boolean;
 }
 
 export interface CandidateKnowledgeState {

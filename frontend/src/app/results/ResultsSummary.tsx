@@ -378,6 +378,13 @@ function Results({ interviewId }: { interviewId: string }) {
                   <p className={styles.quiet}>Answer at least one question before an assessment can be generated.</p>
                 ) : (
                   <>
+                    {completed && !generateError && !generating && (
+                      <Notice tone="info" title="Your assessment wasn't created automatically">
+                        Your interview was saved, but creating its assessment didn&apos;t finish when the interview
+                        ended. Try again: an interview only ever gets one assessment, so this can&apos;t create a
+                        duplicate.
+                      </Notice>
+                    )}
                     {generateError && (
                       <Notice
                         tone="error"
@@ -401,7 +408,7 @@ function Results({ interviewId }: { interviewId: string }) {
                       >
                         {generating
                           ? "Generating assessment…"
-                          : generateError?.retryable
+                          : generateError?.retryable || completed
                             ? "Try again"
                             : "Generate assessment"}
                       </Button>

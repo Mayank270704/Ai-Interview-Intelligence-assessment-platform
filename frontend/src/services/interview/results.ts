@@ -5,20 +5,26 @@
  * - backend/app/ai/assessment/scorer.py: the AI interviewer labels each answer
  *   (for example technical correctness "strong", "moderate", "partial" or
  *   "weak"). Fixed tables turn the labels into points; each answer counts in
- *   proportion to the confidence of its evaluation; the overall score is the
- *   plain average of the dimension scores.
+ *   proportion to how confidently it could be judged
+ *   (backend/app/ai/evaluation_engine/evaluator.py), never less for being
+ *   wrong; the overall score is the plain average of the dimension scores. A
+ *   resume claim supported only after an answer contradicted it scores at most
+ *   CORRECTED_CLAIM_CAP.
  * - backend/app/ai/assessment/generator.py: strengths, weaknesses and the
- *   summary are written from the final scores and the concept evidence, by the
- *   AI model, or from a fixed template when that call fails. The response does
- *   not say which, so the page never claims either.
- * - backend/app/api/v1/interviews.py: one stored assessment per interview;
- *   GET answers 404 until it exists; POST needs a completed interview (409) and
- *   at least one evaluated answer (422), and returns the stored one if it exists.
+ *   summary are written from the final scores and each concept's latest state,
+ *   by the AI model, or from a fixed template when that call fails or takes
+ *   longer than about 25 seconds. The response does not say which, so the page
+ *   never claims either. A concept a later answer got right is never a weakness.
+ * - backend/app/api/v1/interviews.py: one stored assessment per interview,
+ *   created when the interview is completed; GET answers 404 until it exists
+ *   (for example when that automatic attempt failed); POST needs a completed
+ *   interview (409) and at least one evaluated answer (422), and returns the
+ *   stored one if it exists.
  *
  * Nothing here computes, estimates or adjusts a score.
  */
 
-import type { ConceptState, FinalAssessment } from "@/services/api/types";
+import type { ClaimVerification, ConceptState, FinalAssessment } from "@/services/api/types";
 
 /* --- Dimensions ------------------------------------------------------------ */
 
@@ -101,6 +107,9 @@ export const CONFIDENCE_WEIGHTS: readonly [string, number][] = [
   ["low", 0.4],
 ];
 
+/** The most a resume claim can score once an answer contradicted it (scorer.CORRECTED_CLAIM_CAP). */
+export const CORRECTED_CLAIM_CAP = 65;
+
 /* --- Interview evidence ----------------------------------------------------- */
 
 export type ConceptTone = "supported" | "uncertain" | "unsupported" | "neutral";
@@ -110,6 +119,9 @@ export function conceptJudgement(concept: ConceptState): { tone: ConceptTone; la
   if (concept.incorrect) {
     return { tone: "unsupported", label: "Explained incorrectly" };
   }
+  if (concept.demonstrated && concept.recovered) {
+    return { tone: "supported", label: "Recovered after a follow-up" };
+  }
   if (concept.demonstrated) {
     return { tone: "supported", label: "Demonstrated" };
   }
@@ -117,6 +129,13 @@ export function conceptJudgement(concept: ConceptState): { tone: ConceptTone; la
     return { tone: "uncertain", label: "Not demonstrated" };
   }
   return { tone: "neutral", label: "Discussed" };
+}
+
+export const SUPPORTED_AFTER_CORRECTION = "Supported after correction";
+
+/** A claim an answer contradicted and a later answer supported: scored at most CORRECTED_CLAIM_CAP. */
+export function isSupportedAfterCorrection(claim: ClaimVerification): boolean {
+  return claim.status === "supported" && claim.contradicted === true;
 }
 
 export function confidenceLabel(confidence: string): string {

@@ -1,6 +1,11 @@
 import { CLAIM_STATUS, StatusTag } from "@/components/ui";
 import type { CandidateKnowledgeState } from "@/services/api/types";
-import { conceptJudgement, confidenceLabel } from "@/services/interview/results";
+import {
+  SUPPORTED_AFTER_CORRECTION,
+  conceptJudgement,
+  confidenceLabel,
+  isSupportedAfterCorrection,
+} from "@/services/interview/results";
 
 import styles from "./results.module.css";
 
@@ -54,7 +59,9 @@ export function InterviewRecord({ knowledge }: { knowledge: CandidateKnowledgeSt
         ) : (
           <ul className={styles.records}>
             {claims.map((claim, index) => {
-              const status = CLAIM_STATUS[claim.status] ?? { tone: "neutral" as const, label: String(claim.status) };
+              const status = isSupportedAfterCorrection(claim)
+                ? { tone: "supported" as const, label: SUPPORTED_AFTER_CORRECTION }
+                : (CLAIM_STATUS[claim.status] ?? { tone: "neutral" as const, label: String(claim.status) });
               return (
                 <li key={claim.claim_id ?? `${claim.claim_text}-${index}`}>
                   <span className={styles.recordName}>{claim.claim_text}</span>

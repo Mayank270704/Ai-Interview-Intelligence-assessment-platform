@@ -246,7 +246,7 @@ function Session({ interviewId }: { interviewId: string }) {
           <ButtonLink href={resultsHref(interviewId)}>View results</ButtonLink>
         ) : (
           <Button variant="secondary" onClick={() => setConfirmOpen(true)} disabled={busy} loading={ending}>
-            {ending ? "Ending interview…" : "End interview"}
+            {ending ? "Ending and preparing your assessment…" : "End interview"}
           </Button>
         )}
       </header>
@@ -377,7 +377,8 @@ function Session({ interviewId }: { interviewId: string }) {
       >
         You won&apos;t be able to answer more questions.{" "}
         {answer.trim() ? "The answer you're typing hasn't been submitted and won't be saved. " : ""}
-        You&apos;ll go to your results next.
+        Your assessment is prepared as the interview ends, which can take up to half a minute. You&apos;ll go to
+        your results next.
       </ConfirmDialog>
     </>
   );

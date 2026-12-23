@@ -351,7 +351,7 @@ export default function MediaInterviewSession({ mode }: { mode: InterviewMode })
           </button>
         )}
         <button type="button" className="button secondary" onClick={handleEndInterview} disabled={busy || recording}>
-          {ending ? "Finishing…" : completed ? "View results" : "End Interview"}
+          {ending ? "Preparing your assessment…" : completed ? "View results" : "End Interview"}
         </button>
       </div>
     </main>

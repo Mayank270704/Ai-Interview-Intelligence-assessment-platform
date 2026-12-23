@@ -228,14 +228,27 @@ const CLAIM_RELATIONSHIPS: Record<string, { label: string; tone: ClaimTone }> = 
   supports: { label: "Supports the claim", tone: "supported" },
   contradicts: { label: "Contradicts the claim", tone: "unsupported" },
   clarifies: { label: "Clarifies the claim", tone: "neutral" },
+  not_verified: { label: "Not verified", tone: "neutral" },
 };
+
+/**
+ * A vague or off-topic answer can't support or contradict a claim; the backend
+ * records such a link as not verified (knowledge_intelligence/claims.py). The
+ * same rule is applied here so answers stored before that rule read the same way.
+ */
+function isInconclusive(analysis: Record<string, unknown>): boolean {
+  return (
+    text(analysis.completeness)?.toLowerCase() === "vague" ||
+    text(analysis.answer_relevance)?.toLowerCase() === "off_topic"
+  );
+}
 
 /**
  * Claims the answer bears on. "Unrelated" ones and entries without a claim are
  * left out, and a repeated claim with the same relationship is listed once
  * (the first occurrence, with its own note).
  */
-function claimsFrom(value: unknown): ClaimLink[] {
+function claimsFrom(value: unknown, inconclusive = false): ClaimLink[] {
   if (!Array.isArray(value)) {
     return [];
   }
@@ -250,7 +263,9 @@ function claimsFrom(value: unknown): ClaimLink[] {
     if (!claim || !relationship || relationship.toLowerCase() === "unrelated") {
       continue;
     }
-    const known = CLAIM_RELATIONSHIPS[relationship.toLowerCase()];
+    const kind = relationship.toLowerCase();
+    const decisive = kind === "supports" || kind === "contradicts";
+    const known = CLAIM_RELATIONSHIPS[inconclusive && decisive ? "not_verified" : kind];
     const label = known ? known.label : humanise(relationship);
     const key = `${claim.toLowerCase()}|${label.toLowerCase()}`;
     if (seen.has(key)) {
@@ -484,7 +499,7 @@ export function readTurnFeedback(turn: TurnWithFeedback): TurnFeedback {
       .map(([, entry]) => entry);
     generalEvidence = textList(analysis.evidence);
     unsupportedClaims = textList(analysis.unsupported_claims);
-    claims = claimsFrom(analysis.resume_claim_relationships);
+    claims = claimsFrom(analysis.resume_claim_relationships, isInconclusive(analysis));
   } else {
     // Fallback: the evaluation's strengths and gaps are the analysis's concept
     // lists (placeholders already removed); it has no concept notes or claims.

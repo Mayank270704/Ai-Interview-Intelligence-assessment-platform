@@ -5,6 +5,7 @@ import type { FinalAssessment } from "@/services/api/types";
 import {
   CLAIM_NOT_ASSESSED,
   CONFIDENCE_WEIGHTS,
+  CORRECTED_CLAIM_CAP,
   DIMENSIONS,
   EXAMPLE_LABEL_POINTS,
   averagedDimensionCount,
@@ -121,14 +122,21 @@ export function AssessmentReport({
             correctness couldn&apos;t be judged counts as partial.
           </li>
           <li>
-            Each answer counts in proportion to its evidence weight, which a fixed rule sets from how much
-            evidence the analysis cited: weight{" "}
-            {CONFIDENCE_WEIGHTS.map(([level, weight]) => `${weight} for ${level}`).join(", ")}. Each dimension
-            score is that weighted average across your evaluated answers.
+            Each answer counts in proportion to how confidently it could be judged: weight{" "}
+            {CONFIDENCE_WEIGHTS.map(([level, weight]) => `${weight} for ${level}`).join(", ")}. A fixed rule
+            sets it from the passages the analysis quoted, counting each once, including those noted under each
+            concept. An answer clearly judged correct or incorrect, with at least one quoted passage, counts in
+            full, however short it was; a partly correct one needs three. Answers that couldn&apos;t be judged
+            confidently count for less. An answer never counts for less because it was wrong. Each dimension score is that weighted average across your evaluated
+            answers.
           </li>
           <li>
             Resume claim accuracy is scored from the AI interviewer&apos;s judgement of each resume claim it
-            checked, not from individual answers. When no claims were checked it isn&apos;t scored.
+            checked, not from individual answers. Only a statement that conflicts with a claim contradicts it; a
+            vague or off-topic answer leaves it not verified. If one of your answers contradicted a claim and a
+            later answer supported it, the claim is marked &ldquo;Supported after correction&rdquo; and scores at
+            most {CORRECTED_CLAIM_CAP}. A contradicted claim that was never corrected keeps its low score. When
+            no claims were checked it isn&apos;t scored.
           </li>
           <li>
             The overall score is the plain average of the {averaged} dimension scores
@@ -137,7 +145,9 @@ export function AssessmentReport({
         </ol>
         <p>
           The judgements in steps 1 and 4 come from the AI model; turning them into scores is fixed
-          arithmetic, so the same judgements always give the same scores.
+          arithmetic, so the same judgements always give the same scores. Strengths, areas to improve and the
+          summary use the latest state of each concept: one you got wrong and then answered correctly is
+          described as &ldquo;recovered after a follow-up&rdquo;, never as an area to improve.
           {unevaluated > 0 &&
             ` ${plural(unevaluated, "of your answers has", "of your answers have")} no evaluation, so ${unevaluated === 1 ? "it isn't" : "they aren't"} counted.`}
         </p>

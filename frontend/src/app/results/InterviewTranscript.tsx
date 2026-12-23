@@ -35,10 +35,13 @@ export function InterviewTranscript({ turns }: { turns: readonly InterviewTurn[]
               combine the evaluated answers.
             </p>
             <p>
-              <strong>Evidence weight</strong> is set by a fixed rule, not by the AI: high when the analysis cited at
-              least three pieces of evidence and found nothing explained incorrectly, medium when it cited at least
-              one or noted a concept you demonstrated, and low otherwise. It decides how much the answer counts in
-              the scores.
+              <strong>Evidence weight</strong> is set by a fixed rule, not by the AI, from the passages the analysis
+              quoted (each counted once, including those noted under each concept). High when the answer was clearly
+              judged correct or incorrect and at least one passage was quoted, or judged partly correct with at least
+              three. Medium when something was quoted or a concept was judged but the answer couldn&apos;t be judged
+              that clearly; an answer whose correctness couldn&apos;t be judged is never higher than medium. Low when
+              nothing could be judged. A wrong answer never counts for less than a right one. The weight decides how
+              much the answer counts in the scores.
             </p>
             {anyHighlighted && (
               <p>

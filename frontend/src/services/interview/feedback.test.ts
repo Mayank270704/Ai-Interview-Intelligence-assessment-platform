@@ -374,6 +374,34 @@ test("resume claims: unrelated and incomplete entries are left out; known relati
   ]);
 });
 
+test("resume claims: a vague or off-topic answer's support or contradiction reads as not verified", () => {
+  const links = [
+    { claim_text: "Combined FAISS and BM25 search", relationship: "contradicts", evidence: "Gave a vague answer." },
+    { claim_text: "Cut p95 latency by 75%", relationship: "supports", evidence: null },
+    { claim_text: "Built the search service", relationship: "clarifies", evidence: null },
+  ];
+  const expected = [
+    { claim: "Combined FAISS and BM25 search", relationship: "Not verified", tone: "neutral", note: "Gave a vague answer." },
+    { claim: "Cut p95 latency by 75%", relationship: "Not verified", tone: "neutral", note: null },
+    { claim: "Built the search service", relationship: "Clarifies the claim", tone: "neutral", note: null },
+  ];
+  for (const overrides of [{ completeness: "vague" }, { answer_relevance: "off_topic" }]) {
+    const result = readTurnFeedback(turn({ answer_analysis: analysis({ ...overrides, resume_claim_relationships: links }) }));
+    assert.deepEqual(result.feedback?.claims, expected);
+  }
+  // The backend's own label for such links.
+  const stored = readTurnFeedback(
+    turn({
+      answer_analysis: analysis({
+        resume_claim_relationships: [{ claim_text: "Combined FAISS and BM25 search", relationship: "not_verified" }],
+      }),
+    })
+  );
+  assert.deepEqual(stored.feedback?.claims, [
+    { claim: "Combined FAISS and BM25 search", relationship: "Not verified", tone: "neutral", note: null },
+  ]);
+});
+
 test("resume claims: a repeated claim and relationship is listed once, keeping the first note", () => {
   const result = readTurnFeedback(
     turn({

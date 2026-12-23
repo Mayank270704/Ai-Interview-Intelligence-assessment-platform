@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   CLAIM_NOT_ASSESSED,
   CONFIDENCE_WEIGHTS,
+  CORRECTED_CLAIM_CAP,
   DIMENSIONS,
   EXAMPLE_LABEL_POINTS,
   assessmentLoadOutcome,
@@ -13,8 +14,10 @@ import {
   dimensionResults,
   formatDate,
   generateErrorAdvice,
+  isSupportedAfterCorrection,
   loadErrorMessage,
   plural,
+  SUPPORTED_AFTER_CORRECTION,
 } from "./results.ts";
 
 const apiError = (status: number, message = "client message") => Object.assign(new Error(message), { status });
@@ -81,6 +84,47 @@ test("concept judgements come only from the recorded flags, incorrect first", ()
   assert.deepEqual(conceptJudgement(c({ demonstrated: true })), { tone: "supported", label: "Demonstrated" });
   assert.deepEqual(conceptJudgement(c({ missing: true })), { tone: "uncertain", label: "Not demonstrated" });
   assert.deepEqual(conceptJudgement(c({})), { tone: "neutral", label: "Discussed" });
+});
+
+test("a concept answered wrongly and then correctly reads as recovered, never as not demonstrated", () => {
+  const c = (flags: Partial<{ demonstrated: boolean; missing: boolean; incorrect: boolean; recovered: boolean }>) => ({
+    concept: "idempotency",
+    confidence: "high" as const,
+    demonstrated: false,
+    missing: false,
+    incorrect: false,
+    ...flags,
+  });
+  assert.deepEqual(conceptJudgement(c({ demonstrated: true, recovered: true })), {
+    tone: "supported",
+    label: "Recovered after a follow-up",
+  });
+  // Wrong again after recovering: the latest state wins.
+  assert.deepEqual(conceptJudgement(c({ demonstrated: true, recovered: true, incorrect: true })), {
+    tone: "unsupported",
+    label: "Explained incorrectly",
+  });
+  // Older records have no recovered flag at all.
+  assert.deepEqual(conceptJudgement(c({ demonstrated: true })), { tone: "supported", label: "Demonstrated" });
+});
+
+test("a contradicted claim that a later answer supported is labelled as supported after correction", () => {
+  const claim = (status: "supported" | "unsupported" | "uncertain", contradicted?: boolean) => ({
+    claim_id: "c1",
+    claim_text: "Built a payments API",
+    status,
+    confidence: "medium" as const,
+    contradicted,
+  });
+  assert.equal(SUPPORTED_AFTER_CORRECTION, "Supported after correction");
+  assert.equal(isSupportedAfterCorrection(claim("supported", true)), true);
+  assert.equal(isSupportedAfterCorrection(claim("unsupported", true)), false);
+  assert.equal(isSupportedAfterCorrection(claim("supported", false)), false);
+  assert.equal(isSupportedAfterCorrection(claim("supported")), false);
+});
+
+test("the corrected-claim cap matches the scorer", () => {
+  assert.equal(CORRECTED_CLAIM_CAP, 65);
 });
 
 test("confidence wording", () => {
